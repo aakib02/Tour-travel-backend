@@ -1,0 +1,5 @@
+Use case: illustration-story. Asset type: wide travel website hero illustration for a 6-day Delhi Agra Jaipur Golden Triangle tour. Create an elegant hand-painted editorial travel illustration, landscape 3:2, of the Taj Mahal centered in a serene garden with reflecting pool at warm dawn. Recognizable white marble central dome and four minarets, balanced composition, restrained sandstone and sage palette, subtle paper texture, refined travel magazine quality. Clearly an illustration, not a documentary photograph. No text, no logos, no watermarks, no hotel rooms, no invented nearby landmarks.
+
+Generator: built-in image_gen tool.
+Generated asset: assets/taj-mahal-illustration.png
+Editorial classification: AI-generated illustration, not documentary photography.

@@ -1,3 +1,4 @@
+import { importRowKey, validateSpreadsheetBuffer } from "../../utils/importValidation.js";
 import * as XLSX from "xlsx";
 import Vehicle from "../../models/vehicle/index.js";
 import {
@@ -45,7 +46,7 @@ export const downloadVehicleTemplate = async (req, res) => {
         "description": "The Toyota Innova Crysta is celebrated for its unmatched ride comfort, generous legroom, dual AC vents, and spacious luggage room for family and corporate touring across India.",
         "features": "Push-back captain seats | Dual-zone climate control | Rear USB mobile chargers | Ample boot space | Bluetooth audio | Clean bottled water provided",
         "amenities": "ac, music-system, charging-port, first-aid-kit, luggage-carrier",
-        "status": "published", // published, draft
+        "status": "draft", // published, draft
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -65,7 +66,7 @@ export const downloadVehicleTemplate = async (req, res) => {
         "description": "Reliable and fuel-efficient compact sedan featuring plush interiors, air conditioning, and smooth suspension for city and interstate holiday trips.",
         "features": "Chilled air conditioning | Power windows | Music system with Aux/Bluetooth | Chauffeur driven",
         "amenities": "ac, music-system, charging-port",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "false",
         "isPopular": "true",
       },
@@ -85,7 +86,7 @@ export const downloadVehicleTemplate = async (req, res) => {
         "description": "Equipped with 1x1 luxury reclining seats, individual AC blowers, wide windows, and dedicated rear luggage compartment.",
         "features": "1x1 Reclining luxury seats | LED TV & Sound System | Ice box & charging ports | Rooftop luggage carrier | Extra wide aisle",
         "amenities": "ac, tv, music-system, charging-port, luggage-carrier, mic",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -163,7 +164,8 @@ export const bulkUploadVehiclesFromExcel = async (req, res) => {
 
     let workbook;
     try {
-      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true });
+      validateSpreadsheetBuffer(req.file);
+      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true, sheetRows: 252 });
     } catch (parseErr) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, `Invalid spreadsheet: ${parseErr.message}`);
     }
@@ -174,6 +176,7 @@ export const bulkUploadVehiclesFromExcel = async (req, res) => {
 
     const worksheet = workbook.Sheets[targetSheetName];
     const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+    if (rawRows.length > 250) return sendError(res, 400, "Import at most 250 rows per file");
 
     if (!rawRows || !rawRows.length) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "Spreadsheet is empty or has no data rows.");
@@ -184,14 +187,24 @@ export const bulkUploadVehiclesFromExcel = async (req, res) => {
 
     const results = {
       totalRows: rawRows.length,
+      dryRun: req.query.dryRun === "true",
+      skippedCount: 0,
       createdCount: 0,
       failedCount: 0,
       createdItems: [],
       errors: [],
     };
 
+    const importDeadline = Date.now() + 120_000;
     for (let i = 0; i < rawRows.length; i++) {
+      if (Date.now() > importDeadline) { results.failedCount += rawRows.length - i; results.errors.push({ row: i + 2, message: 'Import time limit reached. Retry the same file to resume safely.' }); break; }
       const row = rawRows[i];
+      const rowKey = importRowKey('vehicle', row);
+      const previous = await Vehicle.findOne({ importKey: rowKey }).lean();
+      if (previous) {
+        results.skippedCount = (results.skippedCount || 0) + 1;
+        continue;
+      }
       const rowNum = i + 2;
 
       const name = (row["name*"] || row["name"] || row["Name"] || "").toString().trim();
@@ -249,6 +262,7 @@ export const bulkUploadVehiclesFromExcel = async (req, res) => {
       const modelYear = parseInt(row["modelYear"] || new Date().getFullYear(), 10) || new Date().getFullYear();
 
       const vehicleDoc = {
+        importKey: rowKey,
         name,
         slug: finalSlug,
         type,
@@ -267,7 +281,7 @@ export const bulkUploadVehiclesFromExcel = async (req, res) => {
         description: (row["description"] || "").toString().trim().slice(0, 10000),
         features: parseList(row["features"] || row["Features"]),
         amenities: parseList(row["amenities"] || row["Amenities"], /[,\n|]/).map((a) => a.toLowerCase()),
-        status: (row["status"] || "published").toString().toLowerCase().trim() === "draft" ? "draft" : "published",
+        status: "draft",
         isFeatured: toBool(row["isFeatured"], false),
         isPopular: toBool(row["isPopular"], false),
         isActive: true,
@@ -275,7 +289,9 @@ export const bulkUploadVehiclesFromExcel = async (req, res) => {
       };
 
       try {
-        const created = await Vehicle.create(vehicleDoc);
+        const draft = new Vehicle(vehicleDoc);
+        await draft.validate();
+        const created = req.query.dryRun === 'true' ? draft : await draft.save();
         results.createdCount++;
         results.createdItems.push({
           id: created._id,

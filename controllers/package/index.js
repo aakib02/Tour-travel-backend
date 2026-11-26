@@ -1,3 +1,5 @@
+import { createPackageRecord, updatePackageRecord, fail } from "../../services/packageService.js";
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Package from "../../models/package/index.js";
@@ -17,513 +19,12 @@ import {
 // CREATE PACKAGE
 // ================================================================
 
-export const createPackage = async (req, res) => {
+export const createPackage = async (req, res, next) => {
   try {
-
-    const {
-      title,
-      slug,
-      packageCode,
-
-      tagline,
-      shortDescription,
-      description,
-
-      packageType,
-      themes,
-
-      regions,
-      countries,
-      states,
-      cities,
-      attractions,
-      activities,
-
-      startLocation,
-      endLocation,
-
-      duration,
-
-      highlights,
-
-      itinerary,
-
-      accommodation,
-
-      transport,
-
-      groupSize,
-
-      difficulty,
-
-      bestTimeToVisit,
-      suitableMonths,
-
-      inclusions,
-      exclusions,
-
-      importantInformation,
-      termsAndConditions,
-
-      heroImage,
-      gallery,
-
-      faqs,
-
-      rating,
-
-      seo,
-
-      isFeatured,
-      isPopular,
-      isBestSeller,
-      isRecommended,
-
-      sortOrder,
-
-      status,
-
-      currency,
-      destinations,
-      overview,
-      tourType,
-      season,
-      mealsPlan,
-      mapEmbedUrl,
-      included,
-      excluded,
-      hotels,
-    } = req.body;
-
-
-    // ============================================================
-    // REQUIRED VALIDATION
-    // ============================================================
-
-    if (!title?.trim()) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Package title is required"
-      );
-    }
-
-
-    if (!slug?.trim()) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Package slug is required"
-      );
-    }
-
-
-    if (!packageCode?.trim()) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Package code is required"
-      );
-    }
-
-
-    if (!duration) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Package duration is required"
-      );
-    }
-
-
-    if (
-      duration.days === undefined ||
-      duration.nights === undefined
-    ) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Package duration days and nights are required"
-      );
-    }
-
-
-    // ============================================================
-    // NORMALIZE
-    // ============================================================
-
-    const normalizedTitle =
-      title.trim();
-
-    const normalizedSlug =
-      slug
-        .trim()
-        .toLowerCase();
-
-    const normalizedPackageCode =
-      packageCode
-        .trim()
-        .toUpperCase();
-
-
-    // ============================================================
-    // OBJECT ID VALIDATION
-    // ============================================================
-
-    const objectIdArrays = [
-      {
-        name: "countries",
-        value: countries,
-      },
-      {
-        name: "states",
-        value: states,
-      },
-      {
-        name: "cities",
-        value: cities,
-      },
-      {
-        name: "attractions",
-        value: attractions,
-      },
-      {
-        name: "activities",
-        value: activities,
-      },
-    ];
-
-
-    for (const item of objectIdArrays) {
-
-      if (!item.value) {
-        continue;
-      }
-
-
-      if (!Array.isArray(item.value)) {
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.BAD_REQUEST,
-          `${item.name} must be an array`
-        );
-      }
-
-
-      const invalidId =
-        item.value.find(
-          (value) =>
-            !mongoose.Types.ObjectId.isValid(
-              value
-            )
-        );
-
-
-      if (invalidId) {
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.BAD_REQUEST,
-          `Invalid ${item.name} ID`
-        );
-      }
-    }
-
-
-    // ============================================================
-    // HERO IMAGE VALIDATION
-    // ============================================================
-
-    if (
-      !heroImage?.mediaId
-    ) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Hero image media ID is required"
-      );
-    }
-
-
-    if (
-      !mongoose.Types.ObjectId.isValid(
-        heroImage.mediaId
-      )
-    ) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Invalid hero image media ID"
-      );
-    }
-
-
-    // ============================================================
-    // DUPLICATE CHECK
-    // ============================================================
-
-    const existingPackage =
-      await Package.findOne({
-        $or: [
-          {
-            slug:
-              normalizedSlug,
-          },
-
-          {
-            packageCode:
-              normalizedPackageCode,
-          },
-        ],
-      }).lean();
-
-
-    if (existingPackage) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.CONFLICT,
-        RESPONSE_MESSAGES.PACKAGE.ALREADY_EXISTS
-      );
-    }
-
-
-    // ============================================================
-    // PUBLISHED DATE
-    // ============================================================
-
-    let publishedAt = null;
-
-    if (status === "published") {
-      publishedAt =
-        new Date();
-    }
-
-
-    // ============================================================
-    // CREATE
-    // ============================================================
-
-    const packageData = {
-
-      title:
-        normalizedTitle,
-
-      slug:
-        normalizedSlug,
-
-      packageCode:
-        normalizedPackageCode,
-
-      tagline,
-
-      shortDescription,
-
-      description,
-
-      packageType:
-        packageType || "private",
-
-      themes,
-
-      regions,
-
-      countries,
-
-      states,
-
-      cities,
-
-      attractions,
-
-      activities,
-
-      startLocation,
-
-      endLocation,
-
-      duration,
-
-      highlights,
-
-      itinerary,
-
-      accommodation,
-
-      transport,
-
-      groupSize,
-
-      difficulty,
-
-      bestTimeToVisit,
-
-      suitableMonths,
-
-      inclusions,
-
-      exclusions,
-
-      importantInformation,
-
-      termsAndConditions,
-
-      heroImage,
-
-      gallery,
-
-      faqs,
-
-      rating,
-
-      seo,
-
-      currency:
-        currency || "INR",
-
-      destinations:
-        destinations || [],
-
-      overview:
-        overview || description || tagline || "",
-
-      tourType:
-        tourType || packageType || "Private",
-
-      season:
-        season || [],
-
-      mealsPlan:
-        mealsPlan || "",
-
-      mapEmbedUrl:
-        mapEmbedUrl || "",
-
-      included:
-        included || inclusions || [],
-
-      excluded:
-        excluded || exclusions || [],
-
-      hotels:
-        hotels || [],
-
-      isFeatured:
-        isFeatured ?? false,
-
-      isPopular:
-        isPopular ?? false,
-
-      isBestSeller:
-        isBestSeller ?? false,
-
-      isRecommended:
-        isRecommended ?? false,
-
-      sortOrder:
-        sortOrder ?? 0,
-
-      status:
-        status || "draft",
-
-      publishedAt,
-
-      isActive:
-        true,
-
-      createdBy:
-        req.user.id,
-
-      updatedBy:
-        req.user.id,
-    };
-
-
-    const createdPackage =
-      await Package.create(
-        packageData
-      );
-
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.CREATED,
-      RESPONSE_MESSAGES.PACKAGE.CREATED,
-      createdPackage
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Create Package Error :",
-      error
-    );
-
-
-    // ============================================================
-    // DUPLICATE
-    // ============================================================
-
-    if (
-      error.code === 11000
-    ) {
-
-      const field =
-        Object.keys(
-          error.keyPattern || {}
-        )[0];
-
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.CONFLICT,
-        `${field || "Package"} already exists`
-      );
-    }
-
-
-    // ============================================================
-    // VALIDATION
-    // ============================================================
-
-    if (
-      error instanceof
-      mongoose.Error.ValidationError
-    ) {
-
-      const errors =
-        Object.values(
-          error.errors
-        ).map(
-          (err) =>
-            err.message
-        );
-
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        errors
-      );
-    }
-
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+    const result = await createPackageRecord(req.body, req.user.id, { idempotencyKey: req.get('Idempotency-Key'), dryRun: req.query.dryRun === 'true' });
+    res.status(result.replayed ? 200 : 201).json({ message: result.replayed ? 'Package already created' : 'Package created', data: result.record });
+  } catch (error) { next(error); }
 };
-
-
-// ================================================================
-// GET PACKAGES
-//
-// ALL:
-// GET /api/packages
-//
-// SINGLE:
-// GET /api/packages?id=PACKAGE_ID
-// ================================================================
 
 export const getPackages = async (
   req,
@@ -610,17 +111,18 @@ export const getPackages = async (
       sortBy = "sortOrder",
       sortOrder = "asc",
 
-    } = req.query;
+    } = { ...req.query, id: req.params.id || req.query.id };
 
 
     // ============================================================
     // GET SINGLE PACKAGE
     // ============================================================
 
-    if (id) {
+    const slug = req.params.slug || req.query.slug;
+    if (id || slug) {
 
       if (
-        !mongoose.Types.ObjectId.isValid(id)
+        id && !mongoose.Types.ObjectId.isValid(id)
       ) {
 
         return sendError(
@@ -631,7 +133,7 @@ export const getPackages = async (
       }
 
 
-      const singleFilter = { _id: id };
+      const singleFilter = id ? { _id: id } : { slug: String(slug).trim().toLowerCase() };
       if (isActive !== "all") {
         singleFilter.isActive = isActive === "true";
       }
@@ -1662,7 +1164,7 @@ export const getPackages = async (
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -1671,6 +1173,16 @@ export const getPackages = async (
 
         {
           title:
+            searchRegex,
+        },
+
+        {
+          packageCode:
+            searchRegex,
+        },
+
+        {
+          destinations:
             searchRegex,
         },
 
@@ -1758,12 +1270,22 @@ export const getPackages = async (
     // FETCH
     // ============================================================
 
+    if (req.query.view === 'summary') {
+      const [packages, total] = await Promise.all([
+        Package.find(filter).select('title slug description shortDescription duration cities states destinations themes season packageType highlights heroImage rating seo isFeatured pricing currency updatedAt publishedAt')
+          .populate('cities', 'name slug').populate('states', 'name slug')
+          .populate('heroImage.mediaId', 'secureUrl url alt width height')
+          .sort({ [safeSortBy]: safeSortOrder, _id: 1 }).skip(skip).limit(perPage).lean(),
+        Package.countDocuments(filter),
+      ]);
+      return res.json({ data: { packages, pagination: { total, page: currentPage, limit: perPage, totalPages: Math.ceil(total / perPage) } } });
+    }
     const [
       packages,
       total,
     ] = await Promise.all([
 
-      Package.find(filter)
+      Package.find(filter).select("-auditHistory -importKey -requestHash")
 
         .populate(
           "countries",
@@ -1844,10 +1366,7 @@ export const getPackages = async (
           "name url secureUrl alt format width height"
         )
 
-        .sort({
-          [safeSortBy]:
-            safeSortOrder,
-        })
+        .sort({ [safeSortBy]: safeSortOrder, _id: 1 })
 
         .skip(skip)
 
@@ -1920,653 +1439,28 @@ export const getPackages = async (
 // UPDATE PACKAGE
 // ================================================================
 
-export const updatePackage = async (
-  req,
-  res
-) => {
-
-  try {
-
-    const { id } =
-      req.params;
-
-
-    // ============================================================
-    // ID
-    // ============================================================
-
-    if (
-      !mongoose.Types.ObjectId.isValid(id)
-    ) {
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.PACKAGE.INVALID_ID
-      );
-    }
-
-
-    // ============================================================
-    // EXISTING
-    // ============================================================
-
-    const existingPackage =
-      await Package.findOne({
-        _id: id,
-      }).lean();
-
-
-    if (!existingPackage) {
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.NOT_FOUND,
-        RESPONSE_MESSAGES.PACKAGE.NOT_FOUND
-      );
-    }
-
-
-    // ============================================================
-    // ALLOWED FIELDS
-    // ============================================================
-
-    const allowedFields = [
-
-      "title",
-      "slug",
-      "packageCode",
-
-      "tagline",
-      "shortDescription",
-      "description",
-
-      "packageType",
-      "themes",
-
-      "regions",
-      "countries",
-      "states",
-      "cities",
-      "attractions",
-      "activities",
-
-      "startLocation",
-      "endLocation",
-
-      "duration",
-
-      "highlights",
-
-      "itinerary",
-
-      "accommodation",
-
-      "transport",
-
-      "groupSize",
-
-      "difficulty",
-
-      "bestTimeToVisit",
-      "suitableMonths",
-
-      "inclusions",
-      "exclusions",
-
-      "importantInformation",
-      "termsAndConditions",
-
-      "heroImage",
-      "gallery",
-
-      "faqs",
-
-      "rating",
-
-      "seo",
-
-      "isFeatured",
-      "isPopular",
-      "isBestSeller",
-      "isRecommended",
-
-      "sortOrder",
-
-      "status",
-      "isActive",
-      "currency",
-      "destinations",
-      "overview",
-      "tourType",
-      "season",
-      "mealsPlan",
-      "mapEmbedUrl",
-      "included",
-      "excluded",
-      "hotels",
-    ];
-
-
-    const updateData = {};
-
-
-    allowedFields.forEach(
-      (field) => {
-
-        if (
-          req.body[field] !==
-          undefined
-        ) {
-
-          updateData[field] =
-            req.body[field];
-        }
-      }
-    );
-
-    if (updateData.isActive !== undefined) {
-      const activeBool = updateData.isActive === true || updateData.isActive === "true";
-      updateData.isActive = activeBool;
-      updateData.deletedAt = activeBool ? null : new Date();
-    }
-
-
-    // ============================================================
-    // NORMALIZE
-    // ============================================================
-
-    if (
-      updateData.title !==
-      undefined
-    ) {
-
-      if (
-        !updateData.title.trim()
-      ) {
-
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.BAD_REQUEST,
-          "Package title cannot be empty"
-        );
-      }
-
-
-      updateData.title =
-        updateData.title.trim();
-    }
-
-
-    if (
-      updateData.slug !==
-      undefined
-    ) {
-
-      updateData.slug =
-        updateData.slug
-          .trim()
-          .toLowerCase();
-    }
-
-
-    if (
-      updateData.packageCode !==
-      undefined
-    ) {
-
-      updateData.packageCode =
-        updateData.packageCode
-          .trim()
-          .toUpperCase();
-    }
-
-
-    // ============================================================
-    // HERO IMAGE
-    // ============================================================
-
-    if (
-      updateData.heroImage !==
-      undefined
-    ) {
-
-      if (
-        !updateData.heroImage?.mediaId
-      ) {
-
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.BAD_REQUEST,
-          "Hero image media ID is required"
-        );
-      }
-
-
-      if (
-        !mongoose.Types.ObjectId.isValid(
-          updateData.heroImage.mediaId
-        )
-      ) {
-
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.BAD_REQUEST,
-          "Invalid hero image media ID"
-        );
-      }
-    }
-
-
-    // ============================================================
-    // DUPLICATE CHECK
-    // ============================================================
-
-    const duplicateConditions = [];
-
-
-    if (
-      updateData.slug
-    ) {
-
-      duplicateConditions.push({
-        slug:
-          updateData.slug,
-      });
-    }
-
-
-    if (
-      updateData.packageCode
-    ) {
-
-      duplicateConditions.push({
-        packageCode:
-          updateData.packageCode,
-      });
-    }
-
-
-    if (
-      duplicateConditions.length
-    ) {
-
-      const duplicate =
-        await Package.findOne({
-
-          _id: {
-            $ne: id,
-          },
-
-          $or:
-            duplicateConditions,
-
-        }).lean();
-
-
-      if (duplicate) {
-
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.CONFLICT,
-          RESPONSE_MESSAGES.PACKAGE.ALREADY_EXISTS
-        );
-      }
-    }
-
-
-    // ============================================================
-    // STATUS / PUBLISHED DATE
-    // ============================================================
-
-    if (
-      updateData.status ===
-      "published"
-    ) {
-
-      if (
-        existingPackage.status !==
-          "published" ||
-        !existingPackage.publishedAt
-      ) {
-
-        updateData.publishedAt =
-          new Date();
-      }
-
-    } else if (
-      updateData.status &&
-      updateData.status !==
-        "published"
-    ) {
-
-      updateData.publishedAt =
-        null;
-    }
-
-
-    // ============================================================
-    // AUDIT
-    // ============================================================
-
-    updateData.updatedBy =
-      req.user.id;
-
-
-    // ============================================================
-    // UPDATE
-    // ============================================================
-
-    const updatedPackage =
-      await Package.findOneAndUpdate(
-
-        {
-          _id: id,
-        },
-
-        {
-          $set:
-            updateData,
-        },
-
-        {
-          returnDocument: "after",
-          new: true,
-          runValidators: true,
-        }
-      );
-
-
-    if (!updatedPackage) {
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.NOT_FOUND,
-        RESPONSE_MESSAGES.PACKAGE.NOT_FOUND
-      );
-    }
-
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      RESPONSE_MESSAGES.PACKAGE.UPDATED,
-      updatedPackage
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Update Package Error :",
-      error
-    );
-
-
-    if (
-      error.code === 11000
-    ) {
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.CONFLICT,
-        RESPONSE_MESSAGES.PACKAGE.ALREADY_EXISTS
-      );
-    }
-
-
-    if (
-      error instanceof
-      mongoose.Error.ValidationError
-    ) {
-
-      const errors =
-        Object.values(
-          error.errors
-        ).map(
-          (err) =>
-            err.message
-        );
-
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        errors
-      );
-    }
-
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+const revisionFrom = (req) => {
+  const raw = req.get('If-Match')?.replaceAll('"', '') ?? req.body?.expectedRevision;
+  return raw === undefined ? undefined : Number(raw);
 };
-
-
-// ================================================================
-// DELETE PACKAGE
-// SOFT DELETE
-// ================================================================
-
-export const deletePackage = async (
-  req,
-  res
-) => {
-
+export const updatePackage = async (req, res, next) => {
   try {
-
-    const { id } =
-      req.params;
-
-
-    if (
-      !mongoose.Types.ObjectId.isValid(id)
-    ) {
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.PACKAGE.INVALID_ID
-      );
-    }
-
-
-    const deletedPackage =
-      await Package.findOneAndUpdate(
-
-        {
-          _id: id,
-          isActive: true,
-        },
-
-        {
-          $set: {
-
-            isActive: false,
-
-            deletedAt:
-              new Date(),
-
-            updatedBy:
-              req.user.id,
-          },
-        },
-
-        {
-          new: true,
-        }
-      );
-
-
-    if (!deletedPackage) {
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.NOT_FOUND,
-        RESPONSE_MESSAGES.PACKAGE.NOT_FOUND
-      );
-    }
-
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      RESPONSE_MESSAGES.PACKAGE.DELETED,
-      {
-        id:
-          deletedPackage._id,
-      }
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Delete Package Error :",
-      error
-    );
-
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+    if (req.admin?.role === 'service' && !req.admin.serviceScopes.includes('package:publish')) req.body.status = 'draft';
+    res.json({ message: 'Package updated', data: await updatePackageRecord(req.params.id, req.body, req.user.id, revisionFrom(req)) }); }
+  catch (error) { next(error); }
 };
-
-
-// ================================================================
-// UPDATE PACKAGE STATUS (ACTIVE / INACTIVE & PUBLISHING STATUS)
-// ================================================================
-
-export const updatePackageStatus = async (req, res) => {
+export const updatePackageStatus = async (req, res, next) => {
   try {
-    const { id } = req.params;
-    const { isActive, status } = req.body;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.PACKAGE.INVALID_ID
-      );
-    }
-
-    const pkg = await Package.findById(id);
-
-    if (!pkg) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.NOT_FOUND,
-        RESPONSE_MESSAGES.PACKAGE.NOT_FOUND
-      );
-    }
-
-    // 1. If explicit isActive is provided
-    if (isActive !== undefined) {
-      const activeBool = isActive === true || isActive === "true";
-      pkg.isActive = activeBool;
-      if (activeBool) {
-        pkg.deletedAt = null;
-      } else {
-        pkg.deletedAt = new Date();
-      }
-    }
-
-    // 2. If status is provided
-    if (status !== undefined) {
-      const allowedStatuses = ["draft", "published", "archived"];
-      if (!allowedStatuses.includes(status)) {
-        return sendError(
-          res,
-          HTTP_STATUS_CODES.BAD_REQUEST,
-          "Invalid package status. Allowed values: draft, published, archived"
-        );
-      }
-      pkg.status = status;
-      if (status === "published" && !pkg.publishedAt) {
-        pkg.publishedAt = new Date();
-      }
-    }
-
-    // 3. If neither isActive nor status is explicitly passed, toggle isActive
-    if (isActive === undefined && status === undefined) {
-      pkg.isActive = !pkg.isActive;
-      if (pkg.isActive) {
-        pkg.deletedAt = null;
-      } else {
-        pkg.deletedAt = new Date();
-      }
-    }
-
-    if (req.user?.id) {
-      pkg.updatedBy = req.user.id;
-    }
-
-    await pkg.save();
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      RESPONSE_MESSAGES.PACKAGE.STATUS_UPDATED,
-      pkg
-    );
-  } catch (error) {
-    console.error("Update Package Status Error :", error);
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+    const { status, isActive } = req.body;
+    if (status === undefined && isActive === undefined) throw fail('Explicit status or isActive is required');
+    const data = {};
+    if (status !== undefined) data.status = status;
+    if (isActive !== undefined) { if (typeof isActive !== 'boolean') throw fail('isActive must be boolean'); data.isActive = isActive; }
+    res.json({ message: 'Package status updated', data: await updatePackageRecord(req.params.id, data, req.user.id, revisionFrom(req)) });
+  } catch (error) { next(error); }
 };
-
-
-// ================================================================
-// HARD DELETE PACKAGE (PERMANENT DELETE)
-// ================================================================
-
-export const hardDeletePackage = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.PACKAGE.INVALID_ID
-      );
-    }
-
-    const deletedPackage = await Package.findByIdAndDelete(id);
-
-    if (!deletedPackage) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.NOT_FOUND,
-        RESPONSE_MESSAGES.PACKAGE.NOT_FOUND
-      );
-    }
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      RESPONSE_MESSAGES.PACKAGE.HARD_DELETED,
-      {
-        id: deletedPackage._id,
-        title: deletedPackage.title,
-      }
-    );
-  } catch (error) {
-    console.error("Hard Delete Package Error :", error);
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
-};
+export const deletePackage = async (req, res, next) => {
+  try { res.json({ message: 'Package archived', data: await updatePackageRecord(req.params.id, { isActive: false, status: 'archived' }, req.user.id, revisionFrom(req)) }); }
+  catch (error) { next(error); }
+};
+export const hardDeletePackage = (req, res) => res.status(405).json({ message: 'Permanent deletion is disabled. Archive the package to preserve history.' });

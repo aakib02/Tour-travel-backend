@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -470,6 +471,8 @@ stateSchema.statics.getPublished = function (filter = {}) {
 // ================================================================
 // MODEL
 // ================================================================
+
+stateSchema.plugin(publicReadPlugin);
 
 const State = mongoose.model("State", stateSchema);
 

@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -557,6 +558,8 @@ citySchema.index({
 // ================================================================
 // MODEL
 // ================================================================
+
+citySchema.plugin(publicReadPlugin);
 
 const City = mongoose.model("City", citySchema);
 

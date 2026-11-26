@@ -1,0 +1,487 @@
+{
+  "version": 1,
+  "sourceUrl": "https://www.indiabycaranddriver.com/india-tours-package/golden-triangle-tour/",
+  "assets": [
+    {
+      "key": "hero",
+      "file": "assets/agra-original.jpg",
+      "generated": false,
+      "title": "Taj Mahal, Agra",
+      "alt": "Taj Mahal beside its sandstone terrace in Agra",
+      "caption": "Taj Mahal, Agra — original website photograph.",
+      "sourceUrl": "https://www.indiabycaranddriver.com/wp-content/gallery/agra/gallery_agra_1.jpg?t=1535113169",
+      "sourcePage": "https://www.indiabycaranddriver.com/india-tours-package/golden-triangle-tour/",
+      "authorization": "owner-authorized-migration",
+      "sha256": "42267a2f9ba1ea82e5d9a58e2dd9156020030f47e72a549a10b11dd174641335"
+    },
+    {
+      "key": "delhi-photo",
+      "file": "assets/delhi-original.jpg",
+      "generated": false,
+      "title": "Red Fort, Delhi",
+      "alt": "Red Fort entrance and sandstone ramparts in Delhi",
+      "caption": "Red Fort, Delhi — original website photograph.",
+      "sourceUrl": "https://www.indiabycaranddriver.com/wp-content/gallery/delhi/gallery_delhi_1.jpg?t=1535113863",
+      "sourcePage": "https://www.indiabycaranddriver.com/india-tours-package/golden-triangle-tour/",
+      "authorization": "owner-authorized-migration",
+      "sha256": "17c7fd2180234ba8d1db5ec144480d9ff2baea4c5f3945975adfbe7ed1fa4b1e"
+    },
+    {
+      "key": "jaipur-photo",
+      "file": "assets/jaipur-original.jpg",
+      "generated": false,
+      "title": "Amber Fort, Jaipur",
+      "alt": "Amber Fort walls and hillside approach near Jaipur",
+      "caption": "Amber Fort, Jaipur — original website photograph.",
+      "sourceUrl": "https://www.indiabycaranddriver.com/wp-content/gallery/jaipur/gallery_jaipur_1.jpg?t=1535113337",
+      "sourcePage": "https://www.indiabycaranddriver.com/india-tours-package/golden-triangle-tour/",
+      "authorization": "owner-authorized-migration",
+      "sha256": "773f8e8b9cee87e8a37b5b91d9a073af37685f1962de3f05b64488c144c5b9ed"
+    }
+  ],
+  "records": [
+    {
+      "key": "india",
+      "domain": "country",
+      "data": {
+        "name": "India",
+        "slug": "india",
+        "code": "IN",
+        "region": "South Asia",
+        "status": "draft"
+      }
+    },
+    {
+      "key": "delhi-state",
+      "domain": "state",
+      "data": {
+        "name": "Delhi",
+        "slug": "delhi-state",
+        "code": "DL",
+        "countryId": "@india",
+        "region": "north",
+        "status": "draft"
+      }
+    },
+    {
+      "key": "uttar-pradesh",
+      "domain": "state",
+      "data": {
+        "name": "Uttar Pradesh",
+        "slug": "uttar-pradesh",
+        "code": "UP",
+        "countryId": "@india",
+        "region": "north",
+        "status": "draft"
+      }
+    },
+    {
+      "key": "rajasthan",
+      "domain": "state",
+      "data": {
+        "name": "Rajasthan",
+        "slug": "rajasthan",
+        "code": "RJ",
+        "countryId": "@india",
+        "region": "north",
+        "status": "draft"
+      }
+    },
+    {
+      "key": "delhi",
+      "domain": "city",
+      "data": {
+        "name": "Delhi",
+        "slug": "delhi",
+        "stateId": "@delhi-state",
+        "countryId": "@india",
+        "region": "north",
+        "shortDescription": "Explore Delhi as part of a Delhi, Agra and Jaipur heritage itinerary.",
+        "status": "draft",
+        "heroImage": {
+          "mediaId": "@delhi-photo",
+          "alt": "Red Fort entrance and sandstone ramparts in Delhi"
+        }
+      }
+    },
+    {
+      "key": "agra",
+      "domain": "city",
+      "data": {
+        "name": "Agra",
+        "slug": "agra",
+        "stateId": "@uttar-pradesh",
+        "countryId": "@india",
+        "region": "north",
+        "shortDescription": "Explore Agra as part of a Delhi, Agra and Jaipur heritage itinerary.",
+        "status": "draft",
+        "heroImage": {
+          "mediaId": "@hero",
+          "alt": "Taj Mahal beside its sandstone terrace in Agra"
+        }
+      }
+    },
+    {
+      "key": "jaipur",
+      "domain": "city",
+      "data": {
+        "name": "Jaipur",
+        "slug": "jaipur",
+        "stateId": "@rajasthan",
+        "countryId": "@india",
+        "region": "north",
+        "shortDescription": "Explore Jaipur as part of a Delhi, Agra and Jaipur heritage itinerary.",
+        "status": "draft",
+        "heroImage": {
+          "mediaId": "@jaipur-photo",
+          "alt": "Amber Fort walls and hillside approach near Jaipur"
+        }
+      }
+    },
+    {
+      "key": "taj-mahal",
+      "domain": "attraction",
+      "data": {
+        "name": "Taj Mahal",
+        "slug": "taj-mahal",
+        "cityId": "@agra",
+        "stateId": "@uttar-pradesh",
+        "category": "monument",
+        "description": "A marble mausoleum in Agra and a central sightseeing stop on this Golden Triangle itinerary.",
+        "shortDescription": "A marble mausoleum in Agra and a central sightseeing stop on this Golden Triangle itinerary.",
+        "seo": {
+          "title": "Taj Mahal | Golden Triangle Sightseeing",
+          "description": "A marble mausoleum in Agra and a central sightseeing stop on this Golden Triangle itinerary.",
+          "noIndex": true
+        },
+        "status": "draft",
+        "heroImage": {
+          "mediaId": "@hero",
+          "alt": "Taj Mahal beside its sandstone terrace in Agra"
+        }
+      }
+    },
+    {
+      "key": "agra-fort",
+      "domain": "attraction",
+      "data": {
+        "name": "Agra Fort",
+        "slug": "agra-fort",
+        "cityId": "@agra",
+        "stateId": "@uttar-pradesh",
+        "category": "fort",
+        "description": "Explore the courtyards and historic architecture of Agra Fort during the Agra sightseeing day.",
+        "shortDescription": "Explore the courtyards and historic architecture of Agra Fort during the Agra sightseeing day.",
+        "seo": {
+          "title": "Agra Fort | Golden Triangle Sightseeing",
+          "description": "Explore the courtyards and historic architecture of Agra Fort during the Agra sightseeing day.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    },
+    {
+      "key": "qutub-minar",
+      "domain": "attraction",
+      "data": {
+        "name": "Qutub Minar",
+        "slug": "qutub-minar",
+        "cityId": "@delhi",
+        "stateId": "@delhi-state",
+        "category": "monument",
+        "description": "Discover the Qutub complex during the Delhi sightseeing day.",
+        "shortDescription": "Discover the Qutub complex during the Delhi sightseeing day.",
+        "seo": {
+          "title": "Qutub Minar | Golden Triangle Sightseeing",
+          "description": "Discover the Qutub complex during the Delhi sightseeing day.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    },
+    {
+      "key": "humayuns-tomb",
+      "domain": "attraction",
+      "data": {
+        "name": "Humayun’s Tomb",
+        "slug": "humayuns-tomb",
+        "cityId": "@delhi",
+        "stateId": "@delhi-state",
+        "category": "monument",
+        "description": "Visit this historic garden-tomb as part of the Delhi heritage route.",
+        "shortDescription": "Visit this historic garden-tomb as part of the Delhi heritage route.",
+        "seo": {
+          "title": "Humayun’s Tomb | Golden Triangle Sightseeing",
+          "description": "Visit this historic garden-tomb as part of the Delhi heritage route.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    },
+    {
+      "key": "amber-fort",
+      "domain": "attraction",
+      "data": {
+        "name": "Amber Fort",
+        "slug": "amber-fort",
+        "cityId": "@jaipur",
+        "stateId": "@rajasthan",
+        "category": "fort",
+        "description": "Explore the hilltop fort complex near Jaipur as part of the city sightseeing itinerary.",
+        "shortDescription": "Explore the hilltop fort complex near Jaipur as part of the city sightseeing itinerary.",
+        "seo": {
+          "title": "Amber Fort | Golden Triangle Sightseeing",
+          "description": "Explore the hilltop fort complex near Jaipur as part of the city sightseeing itinerary.",
+          "noIndex": true
+        },
+        "status": "draft",
+        "heroImage": {
+          "mediaId": "@jaipur-photo",
+          "alt": "Amber Fort walls and hillside approach near Jaipur"
+        }
+      }
+    },
+    {
+      "key": "hawa-mahal",
+      "domain": "attraction",
+      "data": {
+        "name": "Hawa Mahal",
+        "slug": "hawa-mahal",
+        "cityId": "@jaipur",
+        "stateId": "@rajasthan",
+        "category": "palace",
+        "description": "See the distinctive facade of Hawa Mahal during the Jaipur sightseeing route.",
+        "shortDescription": "See the distinctive facade of Hawa Mahal during the Jaipur sightseeing route.",
+        "seo": {
+          "title": "Hawa Mahal | Golden Triangle Sightseeing",
+          "description": "See the distinctive facade of Hawa Mahal during the Jaipur sightseeing route.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    },
+    {
+      "key": "delhi-sightseeing",
+      "domain": "activity",
+      "data": {
+        "name": "Delhi Heritage Sightseeing",
+        "slug": "delhi-heritage-sightseeing",
+        "cityId": "@delhi",
+        "stateId": "@delhi-state",
+        "category": "sightseeing",
+        "duration": {
+          "minMinutes": 180,
+          "maxMinutes": 480
+        },
+        "description": "A proposed sightseeing day in Delhi, based on the source itinerary. The 3–8 hour duration is a planning estimate; guide, tickets and operating arrangements require confirmation.",
+        "seo": {
+          "title": "Delhi Heritage Sightseeing",
+          "description": "Plan a heritage sightseeing day in Delhi as part of a Golden Triangle tour.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    },
+    {
+      "key": "agra-sightseeing",
+      "domain": "activity",
+      "data": {
+        "name": "Agra Heritage Sightseeing",
+        "slug": "agra-heritage-sightseeing",
+        "cityId": "@agra",
+        "stateId": "@uttar-pradesh",
+        "category": "sightseeing",
+        "duration": {
+          "minMinutes": 180,
+          "maxMinutes": 480
+        },
+        "description": "A proposed sightseeing day in Agra, based on the source itinerary. The 3–8 hour duration is a planning estimate; guide, tickets and operating arrangements require confirmation.",
+        "seo": {
+          "title": "Agra Heritage Sightseeing",
+          "description": "Plan a heritage sightseeing day in Agra as part of a Golden Triangle tour.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    },
+    {
+      "key": "jaipur-sightseeing",
+      "domain": "activity",
+      "data": {
+        "name": "Jaipur Heritage Sightseeing",
+        "slug": "jaipur-heritage-sightseeing",
+        "cityId": "@jaipur",
+        "stateId": "@rajasthan",
+        "category": "sightseeing",
+        "duration": {
+          "minMinutes": 180,
+          "maxMinutes": 480
+        },
+        "description": "A proposed sightseeing day in Jaipur, based on the source itinerary. The 3–8 hour duration is a planning estimate; guide, tickets and operating arrangements require confirmation.",
+        "seo": {
+          "title": "Jaipur Heritage Sightseeing",
+          "description": "Plan a heritage sightseeing day in Jaipur as part of a Golden Triangle tour.",
+          "noIndex": true
+        },
+        "status": "draft"
+      }
+    }
+  ],
+  "package": {
+    "title": "6-Day Golden Triangle Tour: Delhi, Agra & Jaipur",
+    "slug": "golden-triangle-tour-6-days",
+    "packageCode": "MIG-GT-006",
+    "externalSourceId": "https://www.indiabycaranddriver.com/india-tours-package/golden-triangle-tour/",
+    "provenance": {
+      "sourceUrl": "https://www.indiabycaranddriver.com/india-tours-package/golden-triangle-tour/",
+      "notes": "Authorized migration. Original English editorial rewrite; source route retained. Original source website photographs, reused with owner authorization. Supplier details and operating conditions require confirmation."
+    },
+    "status": "draft",
+    "isActive": true,
+    "duration": {
+      "days": 6,
+      "nights": 5
+    },
+    "shortDescription": "Explore Delhi, Agra and Jaipur over six days, with heritage sightseeing and five nights planned across India’s Golden Triangle.",
+    "description": "Discover three contrasting cities on a six-day Golden Triangle journey from Delhi. Begin with Delhi’s historic landmarks, continue to Agra for the Taj Mahal and Agra Fort, then explore Jaipur’s forts and palace architecture before returning to Delhi. The proposed route includes two nights in Delhi, one in Agra and two in Jaipur. Accommodation, vehicle category, guiding, entry tickets and final pricing are confirmed in your personalized quotation.",
+    "countries": [
+      "@india"
+    ],
+    "states": [
+      "@delhi-state",
+      "@uttar-pradesh",
+      "@rajasthan"
+    ],
+    "cities": [
+      "@delhi",
+      "@agra",
+      "@jaipur"
+    ],
+    "attractions": [
+      "@taj-mahal",
+      "@agra-fort",
+      "@qutub-minar",
+      "@humayuns-tomb",
+      "@amber-fort",
+      "@hawa-mahal"
+    ],
+    "activities": [
+      "@delhi-sightseeing",
+      "@agra-sightseeing",
+      "@jaipur-sightseeing"
+    ],
+    "heroImage": {
+      "mediaId": "@hero",
+      "alt": "Taj Mahal beside its sandstone terrace in Agra"
+    },
+    "itinerary": [
+      {
+        "day": 1,
+        "title": "Arrival in Delhi",
+        "cityId": "@delhi",
+        "description": "Arrive in Delhi and transfer to your arranged accommodation. Keep the rest of the day flexible for rest after your journey. Hotel name, room category and transfer arrangements will be confirmed with your quotation.",
+        "attractions": [],
+        "activities": []
+      },
+      {
+        "day": 2,
+        "title": "Explore Delhi’s heritage",
+        "cityId": "@delhi",
+        "description": "Plan a Delhi sightseeing route taking in the Red Fort area, Jama Masjid, Qutub Minar and Humayun’s Tomb. Final stop order and access depend on your travel date and local conditions. Return to Delhi for the night.",
+        "attractions": [
+          "@qutub-minar",
+          "@humayuns-tomb"
+        ],
+        "activities": [
+          "@delhi-sightseeing"
+        ]
+      },
+      {
+        "day": 3,
+        "title": "Delhi to Agra",
+        "cityId": "@agra",
+        "description": "Travel from Delhi to Agra and settle into your arranged accommodation. Explore Agra Fort and plan your Taj Mahal visit around current opening arrangements. Confirm monument access before finalizing the travel dates.",
+        "attractions": [
+          "@agra-fort",
+          "@taj-mahal"
+        ],
+        "activities": [
+          "@agra-sightseeing"
+        ]
+      },
+      {
+        "day": 4,
+        "title": "Agra to Jaipur via Fatehpur Sikri",
+        "cityId": "@jaipur",
+        "description": "Continue towards Jaipur with a proposed stop at Fatehpur Sikri. An additional Taj Mahal visit may be considered if timing and access allow; it is not a guaranteed inclusion. Arrive in Jaipur for your overnight stay.",
+        "attractions": [],
+        "activities": []
+      },
+      {
+        "day": 5,
+        "title": "Discover Jaipur",
+        "cityId": "@jaipur",
+        "description": "Explore Jaipur with proposed stops at Amber Fort, Hawa Mahal, Jantar Mantar and City Palace, plus a view of Jal Mahal where the route allows. Confirm entry tickets and any guiding services in the final quotation.",
+        "attractions": [
+          "@amber-fort",
+          "@hawa-mahal"
+        ],
+        "activities": [
+          "@jaipur-sightseeing"
+        ]
+      },
+      {
+        "day": 6,
+        "title": "Jaipur to Delhi and departure",
+        "cityId": "@delhi",
+        "description": "Return from Jaipur to Delhi for your onward journey. Arrange the departure transfer around your confirmed flight or train time, allowing an appropriate travel buffer. Same-day flight suitability should be checked before booking.",
+        "attractions": [],
+        "activities": []
+      }
+    ],
+    "seo": {
+      "title": "6-Day Golden Triangle Tour | Delhi, Agra & Jaipur",
+      "description": "Plan a 6-day Golden Triangle tour through Delhi, Agra and Jaipur. Explore heritage landmarks with a flexible itinerary and request a personalized quote.",
+      "noIndex": true
+    },
+    "faqs": [
+      {
+        "question": "How long is this Golden Triangle itinerary?",
+        "answer": "The proposed itinerary is six days and five nights: two nights in Delhi, one in Agra and two in Jaipur."
+      },
+      {
+        "question": "Are specific hotels and prices confirmed?",
+        "answer": "No. Hotel names, room categories, transport arrangements, inclusions and prices are confirmed in your personalized quotation."
+      },
+      {
+        "question": "Can the route be customized?",
+        "answer": "Request changes to sightseeing and overnight stops before booking. The revised itinerary and quotation must be confirmed before travel."
+      }
+    ],
+    "gallery": [
+      {
+        "mediaId": "@hero",
+        "alt": "Taj Mahal beside its sandstone terrace in Agra",
+        "sortOrder": 0
+      },
+      {
+        "mediaId": "@delhi-photo",
+        "alt": "Red Fort entrance and sandstone ramparts in Delhi",
+        "sortOrder": 1
+      },
+      {
+        "mediaId": "@jaipur-photo",
+        "alt": "Amber Fort walls and hillside approach near Jaipur",
+        "sortOrder": 2
+      }
+    ]
+  },
+  "unresolved": [
+    "Confirm named hotels and room categories with supplier inventory.",
+    "Confirm vehicle, driver/guide services, ticket inclusions and prices.",
+    "Confirm operating days, opening hours and realistic journey timings for selected travel dates.",
+    "Approve estimated activity durations and full sightseeing list.",
+    "Set destination canonical URL after target public site is known.",
+    "Review draft related records and remove noIndex only when publishing approved content."
+  ]
+}

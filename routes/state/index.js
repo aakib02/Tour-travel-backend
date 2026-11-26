@@ -1,3 +1,4 @@
+import catalogAccess from "../../middleware/catalogAccess.js";
 import express from "express";
 
 import authMiddleware from "../../middleware/authMiddleware.js";
@@ -11,6 +12,7 @@ import {
 } from "../../controllers/state/index.js";
 
 const router = express.Router();
+router.use(catalogAccess);
 
 // ============================================================
 // STATE ROUTES

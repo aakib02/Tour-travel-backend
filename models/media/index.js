@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -244,6 +245,8 @@ mediaSchema.index({
 // ================================================================
 // MODEL
 // ================================================================
+
+mediaSchema.plugin(publicReadPlugin);
 
 const Media = mongoose.model("Media", mediaSchema);
 

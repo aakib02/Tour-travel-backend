@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -280,6 +281,8 @@ heroSchema.index({
 heroSchema.index({
   "showcase.order": 1,
 });
+
+heroSchema.plugin(publicReadPlugin);
 
 const Hero = mongoose.model("Hero", heroSchema);
 

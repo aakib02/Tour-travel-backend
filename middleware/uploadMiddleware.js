@@ -49,7 +49,7 @@ const fileFilter = (req, file, cb) => {
   if (
     allowedMimeTypes.includes(
       file.mimetype
-    ) ||
+    ) &&
     isAllowedExt
   ) {
     return cb(null, true);
@@ -76,8 +76,9 @@ const upload = multer({
   fileFilter,
 
   limits: {
+    files: 1, fields: 30, parts: 32, fieldSize: 64 * 1024,
     fileSize:
-      50 * 1024 * 1024,
+      10 * 1024 * 1024,
   },
 });
 

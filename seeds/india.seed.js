@@ -2502,7 +2502,7 @@ export async function seedIndiaDestinationData(closeConnectionOnFinish = true) {
     const country = await Country.findOneAndUpdate(
       { code: indiaCountryData.code },
       { $set: indiaCountryData },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
     console.log(`[SUCCESS] Country upserted: ${country.name} (Code: ${country.code}, ID: ${country._id})`);
 
@@ -2522,7 +2522,7 @@ export async function seedIndiaDestinationData(closeConnectionOnFinish = true) {
             countryId: country._id,
           },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
       );
       totalStates++;
       console.log(`  -> [STATE] ${stateDoc.name} (${stateDoc.code}) saved.`);
@@ -2540,7 +2540,7 @@ export async function seedIndiaDestinationData(closeConnectionOnFinish = true) {
                 region: stateDoc.region, // Keep normalized with state region
               },
             },
-            { upsert: true, new: true, setDefaultsOnInsert: true }
+            { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
           );
           totalCities++;
           console.log(`     * [CITY] ${cityDoc.name} (Slug: ${cityDoc.slug}) saved.`);

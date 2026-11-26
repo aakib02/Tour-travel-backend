@@ -1,3 +1,4 @@
+import { importRowKey, validateSpreadsheetBuffer } from "../../utils/importValidation.js";
 import * as XLSX from "xlsx";
 import Hotel from "../../models/hotel/index.js";
 import State from "../../models/state/index.js";
@@ -53,7 +54,7 @@ export const downloadHotelTemplate = async (req, res) => {
         "highlights": "32 acres of lush royal gardens | Private plunge pool villas | Rejuvenating Ayurvedic spa | Authentic Rajasthani dining",
         "checkIn": "14:00",
         "checkOut": "12:00",
-        "status": "published", // published, draft
+        "status": "draft", // published, draft
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -70,7 +71,7 @@ export const downloadHotelTemplate = async (req, res) => {
         "highlights": "Direct Lake Pichola panoramic views | Historic museum corridors | Sunset terrace dining | Palace boat rides",
         "checkIn": "14:00",
         "checkOut": "11:00",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -87,7 +88,7 @@ export const downloadHotelTemplate = async (req, res) => {
         "highlights": "Kaya Kalp Royal Spa | Close to Taj Mahal | 35 acres of gardens | Multiple award-winning restaurants",
         "checkIn": "15:00",
         "checkOut": "12:00",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "false",
         "isPopular": "true",
       },
@@ -156,7 +157,8 @@ export const bulkUploadHotelsFromExcel = async (req, res) => {
 
     let workbook;
     try {
-      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true });
+      validateSpreadsheetBuffer(req.file);
+      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true, sheetRows: 252 });
     } catch (parseErr) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, `Invalid spreadsheet: ${parseErr.message}`);
     }
@@ -167,6 +169,7 @@ export const bulkUploadHotelsFromExcel = async (req, res) => {
 
     const worksheet = workbook.Sheets[targetSheetName];
     const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+    if (rawRows.length > 250) return sendError(res, 400, "Import at most 250 rows per file");
 
     if (!rawRows || !rawRows.length) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "Spreadsheet is empty or has no data rows.");
@@ -195,14 +198,24 @@ export const bulkUploadHotelsFromExcel = async (req, res) => {
 
     const results = {
       totalRows: rawRows.length,
+      dryRun: req.query.dryRun === "true",
+      skippedCount: 0,
       createdCount: 0,
       failedCount: 0,
       createdItems: [],
       errors: [],
     };
 
+    const importDeadline = Date.now() + 120_000;
     for (let i = 0; i < rawRows.length; i++) {
+      if (Date.now() > importDeadline) { results.failedCount += rawRows.length - i; results.errors.push({ row: i + 2, message: 'Import time limit reached. Retry the same file to resume safely.' }); break; }
       const row = rawRows[i];
+      const rowKey = importRowKey('hotel', row);
+      const previous = await Hotel.findOne({ importKey: rowKey }).lean();
+      if (previous) {
+        results.skippedCount = (results.skippedCount || 0) + 1;
+        continue;
+      }
       const rowNum = i + 2;
 
       const name = (row["name*"] || row["name"] || row["Name"] || "").toString().trim();
@@ -281,6 +294,7 @@ export const bulkUploadHotelsFromExcel = async (req, res) => {
       };
 
       const hotelDoc = {
+        importKey: rowKey,
         name,
         slug: finalSlug,
         stateId: resolvedState._id,
@@ -298,7 +312,7 @@ export const bulkUploadHotelsFromExcel = async (req, res) => {
           checkIn: (row["checkIn"] || "14:00").toString().trim(),
           checkOut: (row["checkOut"] || "11:00").toString().trim(),
         },
-        status: (row["status"] || "published").toString().toLowerCase().trim() === "draft" ? "draft" : "published",
+        status: "draft",
         isFeatured: toBool(row["isFeatured"], false),
         isPopular: toBool(row["isPopular"], false),
         isActive: true,
@@ -306,7 +320,9 @@ export const bulkUploadHotelsFromExcel = async (req, res) => {
       };
 
       try {
-        const created = await Hotel.create(hotelDoc);
+        const draft = new Hotel(hotelDoc);
+        await draft.validate();
+        const created = req.query.dryRun === 'true' ? draft : await draft.save();
         results.createdCount++;
         results.createdItems.push({
           id: created._id,

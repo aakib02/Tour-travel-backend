@@ -1,3 +1,5 @@
+import { createPackageRecord, contentHash } from "../../services/packageService.js";
+import { importRowKey, validateSpreadsheetBuffer } from "../../utils/importValidation.js";
 import * as XLSX from "xlsx";
 import mongoose from "mongoose";
 
@@ -69,7 +71,7 @@ export const downloadPackageTemplate = async (req, res) => {
         "itinerary": "Day 1: Arrival in Delhi - Sightseeing of Jama Masjid, Red Fort, and India Gate | Day 2: Delhi to Agra - Drive to Agra, visit Agra Fort and sunset at Mehtab Bagh | Day 3: Agra to Jaipur - Sunrise at Taj Mahal, drive to Jaipur via Fatehpur Sikri stepwells | Day 4: Jaipur City Tour - Visit Amber Fort, Hawa Mahal, Jal Mahal, and departure to Delhi/Jaipur airport",
         "description": "The Golden Triangle is India's most celebrated travel circuit, offering an enchanting journey through centuries of Mughal and Rajput architectural splendour.",
         "bestTimeToVisit": "October to March",
-        "status": "published", // published, draft
+        "status": "draft", // published, draft
         "isFeatured": "true",
         "isPopular": "true",
         "isBestSeller": "true",
@@ -94,7 +96,7 @@ export const downloadPackageTemplate = async (req, res) => {
         "itinerary": "Day 1: Arrive in Jaipur - Check in and visit City Palace | Day 2: Jaipur Sightseeing - Amber Fort, Nahargarh & Hawa Mahal | Day 3: Jaipur to Jodhpur - Visit Mehrangarh Fort & Jaswant Thada | Day 4: Jodhpur to Jaisalmer - Sam Sand Dunes camel safari and tent stay | Day 5: Jaisalmer to Udaipur - Drive to the City of Lakes | Day 6: Udaipur Sightseeing - City Palace & Lake Pichola boat ride | Day 7: Departure from Udaipur Airport",
         "description": "Step into royal history with this 7-day curated Rajasthan expedition showcasing formidable forts, romantic lakes, and golden desert dunes.",
         "bestTimeToVisit": "November to February",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "true",
         "isPopular": "true",
         "isBestSeller": "false",
@@ -195,7 +197,8 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
     // Read spreadsheet buffer
     let workbook;
     try {
-      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true });
+      validateSpreadsheetBuffer(req.file);
+      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true, sheetRows: 252 });
     } catch (parseErr) {
       return sendError(
         res,
@@ -219,6 +222,7 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
 
     const worksheet = workbook.Sheets[targetSheetName];
     const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+    if (rawRows.length > 250) return sendError(res, 400, "Import at most 250 rows per file");
 
     if (!rawRows || !rawRows.length) {
       return sendError(
@@ -255,6 +259,8 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
 
     const results = {
       totalRows: rawRows.length,
+      dryRun: req.query.dryRun === "true",
+      skippedCount: 0,
       createdCount: 0,
       failedCount: 0,
       createdPackages: [],
@@ -263,8 +269,19 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
 
     let counter = existingPackages.length + 1;
 
+    const importDeadline = Date.now() + 120_000;
     for (let i = 0; i < rawRows.length; i++) {
+      if (Date.now() > importDeadline) { results.failedCount += rawRows.length - i; results.errors.push({ row: i + 2, message: 'Import time limit reached. Retry the same file to resume safely.' }); break; }
       const row = rawRows[i];
+      const supportedColumns = new Set(['title*','title','tagline','packagetype','days*','days','nights*','nights','states','cities','startlocation','endlocation','pricestandard','standardprice','pricedeluxe','deluxeprice','priceluxury','luxuryprice','currency','highlights','inclusions','exclusions','itinerary','description','overview','shortdescription','besttimetovisit','status','isfeatured','ispopular','isbestseller','packagecode','code','destinations']);
+      const unknown = Object.keys(row).filter(key => !supportedColumns.has(key.toLowerCase()));
+      if (unknown.length) { results.failedCount++; results.errors.push({ row: i + 2, message: `Unsupported columns: ${unknown.join(', ')}` }); continue; }
+      const rowKey = importRowKey('package', row);
+      const previous = await Package.findOne({ importKey: contentHash([String(req.user.id), rowKey]) }).lean();
+      if (previous) {
+        results.skippedCount = (results.skippedCount || 0) + 1;
+        continue;
+      }
       const rowNum = i + 2; // Excel 1-based index (Header is row 1)
 
       // Column name resolution (support both "title*" and "title")
@@ -288,26 +305,12 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
       }
 
       // 1. Generate unique slug
-      let baseSlug = slugify(title);
-      if (!baseSlug) baseSlug = `package-${Date.now()}`;
-      let finalSlug = baseSlug;
-      let slugSuffix = 1;
-      while (existingSlugs.has(finalSlug)) {
-        finalSlug = `${baseSlug}-${slugSuffix++}`;
+      const finalSlug = slugify(title);
+      const packageCode = (row["packageCode"] || row["code"] || `PKG-${rowKey.slice(0, 12)}`).toString().trim().toUpperCase();
+      if (existingSlugs.has(finalSlug) || existingCodes.has(packageCode)) {
+        results.failedCount++; results.errors.push({ row: rowNum, title, message: 'Slug/code already exists; edit the existing record instead of duplicating it' }); continue;
       }
-      existingSlugs.add(finalSlug);
-
-      // 2. Generate unique package code
-      let packageCode = (row["packageCode"] || row["code"] || "").toString().trim().toUpperCase();
-      if (!packageCode || existingCodes.has(packageCode)) {
-        packageCode = `PKG-${String(counter).padStart(4, "0")}`;
-        while (existingCodes.has(packageCode)) {
-          counter++;
-          packageCode = `PKG-${String(counter).padStart(4, "0")}`;
-        }
-      }
-      existingCodes.add(packageCode);
-      counter++;
+      existingSlugs.add(finalSlug); existingCodes.add(packageCode);
 
       // 3. Resolve States
       const rawStates = (row["states"] || row["States"] || "").toString();
@@ -339,6 +342,9 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
         });
       }
 
+      const unknownStates = rawStates.split(',').map(v => v.trim()).filter(v => v && !stateMap.has(v.toLowerCase()));
+      const unknownCities = rawCities.split(',').map(v => v.trim()).filter(v => v && !cityMap.has(v.toLowerCase()));
+      if (unknownStates.length || unknownCities.length) { results.failedCount++; results.errors.push({ row: rowNum, title, message: `Unknown geography: ${[...unknownStates, ...unknownCities].join(', ')}` }); continue; }
       // 5. Build Destinations (Array of strings matching Package model schema)
       let destinations = [];
       const rawDest = (row["destinations"] || row["Destinations"] || "").toString().trim();
@@ -395,23 +401,10 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
 
           itinerary.push({
             day: dayNum,
-            dayNumber: dayNum,
             title: dayTitle.slice(0, 300),
             description: dayDesc.slice(0, 5000),
           });
         });
-      }
-
-      // If itinerary not provided in sheet, create default placeholder days
-      if (!itinerary.length) {
-        for (let d = 1; d <= days; d++) {
-          itinerary.push({
-            day: d,
-            dayNumber: d,
-            title: d === 1 ? "Arrival & Welcome" : d === days ? "Departure" : `Day ${d} Sightseeing`,
-            description: `Scheduled sightseeing, transfers and activities for Day ${d}.`,
-          });
-        }
       }
 
       // 7. Parse Arrays (Highlights, Inclusions, Exclusions)
@@ -429,7 +422,7 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
       const exclusions = parseList(row["exclusions"] || row["Exclusions"]);
 
       // 8. Start / End locations (Object matching schema: { name, cityId })
-      const rawStartName = (row["startLocation"] || resolvedCities[0]?.name || "New Delhi").toString().trim();
+      const rawStartName = (row["startLocation"] || resolvedCities[0]?.name || "").toString().trim();
       const rawEndName = (row["endLocation"] || resolvedCities[resolvedCities.length - 1]?.name || rawStartName).toString().trim();
       const startCity = cityMap.get(rawStartName.toLowerCase());
       const endCity = cityMap.get(rawEndName.toLowerCase());
@@ -492,16 +485,18 @@ export const bulkUploadPackagesFromExcel = async (req, res) => {
         excluded: exclusions,
         currency: (row["currency"] || "INR").toString().trim().toUpperCase(),
         bestTimeToVisit: (row["bestTimeToVisit"] || "").toString().trim().slice(0, 1000),
-        status: (row["status"] || "published").toString().toLowerCase().trim() === "draft" ? "draft" : "published",
+        status: "draft",
         isFeatured: toBool(row["isFeatured"], false),
         isPopular: toBool(row["isPopular"], false),
         isBestSeller: toBool(row["isBestSeller"], false),
         isActive: true,
-        createdBy: req.user?.id || req.admin?._id || null,
+
       };
 
       try {
-        const created = await Package.create(packageDoc);
+        const result = await createPackageRecord(packageDoc, req.user.id, { idempotencyKey: rowKey, dryRun: req.query.dryRun === 'true' });
+        const created = result.record;
+        if (result.replayed) { results.skippedCount = (results.skippedCount || 0) + 1; continue; }
         results.createdCount++;
         results.createdPackages.push({
           id: created._id,

@@ -1,5 +1,7 @@
+import auth from "../../middleware/authMiddleware.js";
+import admin from "../../middleware/adminMiddleware.js";
 import express from "express";
-import {adminLogin} from "../../controllers/User/authController.js";
+import {adminLogin, currentSession, logout} from "../../controllers/User/authController.js";
 
 const router = express.Router();
 
@@ -11,4 +13,6 @@ const router = express.Router();
 router.post("/login",adminLogin);
 
 
+router.get("/me", auth, admin, currentSession);
+router.post("/logout", auth, admin, logout);
 export default router;

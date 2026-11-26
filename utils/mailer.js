@@ -20,19 +20,6 @@ export const transporter = nodemailer.createTransport({
   maxMessages: 100,
 });
 
-// Verify connection on startup (asynchronous, non-blocking)
-if (process.env.MAIL_USER && process.env.MAIL_PASS) {
-  transporter.verify((error) => {
-    if (error) {
-      console.warn("⚠️ SMTP Verification warning:", error.message);
-    } else {
-      console.log("✅ SMTP Server ready to send emails");
-    }
-  });
-} else {
-  console.warn("⚠️ MAIL_USER or MAIL_PASS is missing in environment variables.");
-}
-
 /**
  * Universal email dispatch helper
  * @param {Object} options

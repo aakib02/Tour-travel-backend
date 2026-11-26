@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 // import mongoose from "mongoose";
 
 // import AboutUs from "../../models/aboutUs/index.js";
@@ -256,19 +257,19 @@
 //       query.$or = [
 //         {
 //           "hero.title": {
-//             $regex: search.trim(),
+//             $regex: escapeSearch(search),
 //             $options: "i"
 //           }
 //         },
 //         {
 //           "introduction.title": {
-//             $regex: search.trim(),
+//             $regex: escapeSearch(search),
 //             $options: "i"
 //           }
 //         },
 //         {
 //           "story.title": {
-//             $regex: search.trim(),
+//             $regex: escapeSearch(search),
 //             $options: "i"
 //           }
 //         }
@@ -1231,7 +1232,7 @@ export const getAboutUs = async (req, res) => {
     }
 
     if (search && typeof search === "string" && search.trim()) {
-      const sanitizedRegex = { $regex: search.trim(),$options: "i" };
+      const sanitizedRegex = { $regex: escapeSearch(search),$options: "i" };
       query.$or = [
         { "hero.title": sanitizedRegex },
         { "introduction.title": sanitizedRegex },
@@ -1288,7 +1289,7 @@ export const updateAboutUs = async (req, res) => {
     const updatedDoc = await AboutUs.findOneAndUpdate(
       { _id: id, deletedAt: null },
       { $set: updateData },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
 
     if (!updatedDoc) {
@@ -1328,7 +1329,7 @@ export const deleteAboutUs = async (req, res) => {
           updatedBy: actorId,
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!deleted) {
@@ -1373,7 +1374,7 @@ export const restoreAboutUs = async (req, res) => {
           updatedBy: actorId,
         },
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
 
     if (!restored) {

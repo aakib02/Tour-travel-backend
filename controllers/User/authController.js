@@ -1,186 +1,35 @@
-import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-
-import User from "../../models/user/index.js";
-import {HTTP_STATUS_CODES,RESPONSE_MESSAGES} from "../../helpers/response.js";
-import {sendResponse,sendError} from "../../helpers/responseHelper.js";
-
-
-// ================================================================
-// ADMIN LOGIN
-// ================================================================
-
-export const adminLogin = async (req, res) => {
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import User from '../../models/user/index.js';
+const cookieOptions = () => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', path: '/api', maxAge: 60 * 60 * 1000 });
+const publicUser = (user) => ({ id: user._id, name: user.name, email: user.email, role: user.role });
+export const adminLogin = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
-
-
-    // ============================================================
-    // BASIC VALIDATION
-    // ============================================================
-
-    if (!email) {return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.VALIDATION.EMAIL_REQUIRED
-      );
+    const { email, password } = req.body || {};
+    if (typeof email !== 'string' || typeof password !== 'string' || email.length > 255 || password.length > 128) {
+      return res.status(400).json({ message: 'Email and password are required' });
     }
-
-    if (!password) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.VALIDATION.PASSWORD_REQUIRED
-      );
+    const user = await User.findOne({ email: email.trim().toLowerCase(), role: { $in: ['admin', 'service'] }, isActive: true }).select('+password');
+    if (!user || user.isBlocked || (user.lockedUntil && user.lockedUntil > new Date())) return res.status(401).json({ message: 'Invalid credentials or account unavailable' });
+    if (!await bcrypt.compare(password, user.password || '')) {
+      // Atomic increment avoids lost attempt counters under concurrent failures.
+      const failed = await User.findByIdAndUpdate(user._id, { $inc: { failedLoginAttempts: 1 } }, { returnDocument: 'after' });
+      if (failed.failedLoginAttempts >= 5) await User.updateOne({ _id: user._id }, { $set: { lockedUntil: new Date(Date.now() + 15 * 60_000) } });
+      return res.status(401).json({ message: 'Invalid credentials or account unavailable' });
     }
-
-
-    // ============================================================
-    // NORMALIZE EMAIL
-    // ============================================================
-
-    const normalizedEmail = email.trim().toLowerCase();
-
-
-    // ============================================================
-    // EMAIL FORMAT VALIDATION
-    // ============================================================
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!emailRegex.test(normalizedEmail)) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        RESPONSE_MESSAGES.VALIDATION.INVALID_EMAIL
-      );
-    }
-
-
-    // ============================================================
-    // FIND ADMIN
-    // ============================================================
-
-    const admin = await User.findOne({
-      email: normalizedEmail,
-      role: "admin",
-      isActive: true,
-    }).select(
-      "+password"
-    );
-
-
-    // ============================================================
-    // INVALID CREDENTIALS
-    // ============================================================
-
-    if (!admin) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.UNAUTHORIZED,
-        RESPONSE_MESSAGES.AUTH.INVALID_CREDENTIALS
-      );
-    }
-
-
-    // ============================================================
-    // PASSWORD VERIFICATION
-    // ============================================================
-
-    const isPasswordValid =
-      await bcrypt.compare(
-        password,
-        admin.password
-      );
-
-    if (!isPasswordValid) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.UNAUTHORIZED,
-        RESPONSE_MESSAGES.AUTH.INVALID_CREDENTIALS
-      );
-    }
-
-
-    // ============================================================
-    // JWT SECRET VALIDATION
-    // ============================================================
-
-    if (!process.env.JWT_SECRET) {
-      console.error(
-        "JWT_SECRET is not configured"
-      );
-
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-        RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-      );
-    }
-
-
-    // ============================================================
-    // JWT PAYLOAD
-    // ============================================================
-
-    const payload = {
-      id: admin._id.toString(),
-      role: admin.role,
-    };
-
-
-    // ============================================================
-    // CREATE ACCESS TOKEN
-    // ============================================================
-
-    const token = jwt.sign(
-      payload,
-      process.env.JWT_SECRET,
-      {
-        expiresIn:
-          process.env.JWT_EXPIRES_IN || "1d",
-      }
-    );
-
-
-    // ============================================================
-    // SAFE ADMIN RESPONSE
-    // ============================================================
-
-    const adminData = {
-      id: admin._id,
-      name: admin.name,
-      email: admin.email,
-      role: admin.role,
-      avatar: admin.avatar || null,
-    };
-
-
-    // ============================================================
-    // SUCCESS RESPONSE
-    // ============================================================
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      RESPONSE_MESSAGES.AUTH.LOGIN_SUCCESS,
-      {
-        admin: adminData,
-        token,
-      }
-    );
-
-  } catch (error) {
-
-    console.error(
-      "Admin login error:",
-      error
-    );
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+    await User.updateOne({ _id: user._id }, { $set: { failedLoginAttempts: 0, lockedUntil: null } });
+    const token = jwt.sign({ id: String(user._id), role: user.role, tokenVersion: user.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: '1h', algorithm: 'HS256' });
+    if (user.role === 'service') return res.json({ data: { admin: publicUser(user), token }, message: 'Authenticated' });
+    res.cookie('token', token, cookieOptions());
+    res.json({ data: { admin: publicUser(user) }, message: 'Authenticated' });
+  } catch (err) { next(err); }
+};
+export const currentSession = (req, res) => res.json({ data: { admin: publicUser(req.admin) } });
+export const logout = async (req, res, next) => {
+  try {
+    await User.updateOne({ _id: req.user.id }, { $inc: { tokenVersion: 1 } });
+    const { maxAge, ...options } = cookieOptions();
+    res.clearCookie('token', options);
+    res.json({ message: 'All sessions signed out' });
+  } catch (err) { next(err); }
 };

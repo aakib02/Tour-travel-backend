@@ -259,6 +259,8 @@ const customizePackageSchema = new Schema(
       },
     ],
 
+    requestedItinerary: { type: String, maxlength: 20000, default: "" },
+
     specialNotes: {
       type: String,
       trim: true,

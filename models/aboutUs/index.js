@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -146,6 +147,8 @@ const aboutUsSchema = new Schema(
 );
 
 aboutUsSchema.index({ isActive: 1, createdAt: -1 });
+
+aboutUsSchema.plugin(publicReadPlugin);
 
 const AboutUs = mongoose.model("AboutUs", aboutUsSchema);
 export default AboutUs;

@@ -1,3 +1,4 @@
+import catalogAccess from "../../middleware/catalogAccess.js";
 import express from "express";
 
 import {
@@ -11,6 +12,7 @@ import authMiddleware from "../../middleware/authMiddleware.js";
 import adminMiddleware from "../../middleware/adminMiddleware.js";
 
 const router = express.Router();
+router.use(catalogAccess);
 
 
 // ================================================================
@@ -37,7 +39,7 @@ router.put(
 
 // Soft delete
 router.delete(
-  "delete/:id",
+  "/delete/:id",
   authMiddleware,
   adminMiddleware,
   deleteCountry

@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Attraction from "../../models/attraction/index.js";
@@ -480,7 +481,7 @@ export const getAttractions = async (req, res) => {
 
       sortBy = "sortOrder",
       sortOrder = "asc",
-    } = req.query;
+    } = { ...req.query, id: req.params.id || req.query.id };
 
 
     // ============================================================
@@ -899,7 +900,7 @@ export const getAttractions = async (req, res) => {
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -1460,7 +1461,7 @@ export const updateAttraction = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
 
@@ -1600,7 +1601,7 @@ export const deleteAttraction = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -8,6 +9,7 @@ const vehicleSchema = new Schema(
     // BASIC IDENTITY
     // ============================================================
 
+    importKey: { type: String, unique: true, sparse: true, select: false },
     name: {
       type: String,
       required: [true, "Vehicle name is required"],
@@ -538,6 +540,8 @@ vehicleSchema.index({
 // ================================================================
 // MODEL
 // ================================================================
+
+vehicleSchema.plugin(publicReadPlugin);
 
 const Vehicle = mongoose.model(
   "Vehicle",

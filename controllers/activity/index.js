@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Activity from "../../models/activity/index.js";
@@ -552,7 +553,7 @@ export const getActivities = async (req, res) => {
 
       sortBy = "sortOrder",
       sortOrder = "asc",
-    } = req.query;
+    } = { ...req.query, id: req.params.id || req.query.id };
 
 
     // ============================================================
@@ -1200,7 +1201,7 @@ export const getActivities = async (req, res) => {
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -1877,7 +1878,7 @@ export const updateActivity = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       )
@@ -2015,7 +2016,7 @@ export const deleteActivity = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

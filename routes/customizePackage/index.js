@@ -42,10 +42,6 @@ router.get(
   "/get/:id",
   authMiddleware,
   adminMiddleware,
-  (req, res, next) => {
-    req.query.id = req.params.id;
-    next();
-  },
   getCustomizePackages
 );
 
@@ -53,10 +49,6 @@ router.get(
   "/:id",
   authMiddleware,
   adminMiddleware,
-  (req, res, next) => {
-    req.query.id = req.params.id;
-    next();
-  },
   getCustomizePackages
 );
 

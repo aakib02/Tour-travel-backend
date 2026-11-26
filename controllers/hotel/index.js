@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Hotel from "../../models/hotel/index.js";
@@ -372,6 +373,7 @@ export const createHotel = async (req, res) => {
 export const getHotels = async (req, res) => {
   try {
     const id = req.params.id || req.query.id;
+    const slugQuery = req.query.slug;
 
     const {
       page = 1,
@@ -448,6 +450,9 @@ export const getHotels = async (req, res) => {
           .populate(
             "gallery.mediaId"
           )
+          .populate(
+            "rooms.images.mediaId"
+          )
           .lean();
 
 
@@ -459,6 +464,35 @@ export const getHotels = async (req, res) => {
         );
       }
 
+
+      return sendResponse(
+        res,
+        HTTP_STATUS_CODES.OK,
+        RESPONSE_MESSAGES.HOTEL.FETCHED_SINGLE,
+        hotel
+      );
+    }
+
+    if (slugQuery) {
+      const slugFilter = { slug: String(slugQuery).trim().toLowerCase() };
+      if (status) slugFilter.status = status;
+      if (isActive !== "all") slugFilter.isActive = isActive === "true";
+
+      const hotel = await Hotel.findOne(slugFilter)
+        .populate("stateId", "name slug code region")
+        .populate("cityId", "name slug stateId")
+        .populate("heroImage.mediaId")
+        .populate("gallery.mediaId")
+        .populate("rooms.images.mediaId")
+        .lean();
+
+      if (!hotel) {
+        return sendError(
+          res,
+          HTTP_STATUS_CODES.NOT_FOUND,
+          RESPONSE_MESSAGES.HOTEL.NOT_FOUND
+        );
+      }
 
       return sendResponse(
         res,
@@ -981,7 +1015,7 @@ export const getHotels = async (req, res) => {
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -1067,6 +1101,9 @@ export const getHotels = async (req, res) => {
         )
         .populate(
           "gallery.mediaId"
+        )
+        .populate(
+          "rooms.images.mediaId"
         )
         .sort({
           [safeSortBy]:
@@ -1542,7 +1579,7 @@ export const updateHotel = async (
           },
         },
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       )
@@ -1559,6 +1596,9 @@ export const updateHotel = async (
         )
         .populate(
           "gallery.mediaId"
+        )
+        .populate(
+          "rooms.images.mediaId"
         );
 
 
@@ -1668,7 +1708,7 @@ export const deleteHotel = async (
           },
         },
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

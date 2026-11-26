@@ -1,3 +1,5 @@
+import { validateMediaUrl, validateFolder, validateImageBytes } from "../../utils/mediaSafety.js";
+import { escapeSearch } from "../../utils/search.js";
 import crypto from "crypto";
 import mongoose from "mongoose";
 
@@ -24,7 +26,7 @@ import {
   sendResponse,
   sendError,
 } from "../../helpers/responseHelper.js";
-import { deleteFromCloudinary } from "../../utils/cloudinary.js";
+
 import { buildZipBuffer, fetchMediaBuffers } from "../../utils/zipStream.js";
 
 
@@ -39,16 +41,19 @@ export const generateUploadSignature = async (req, res) => {
       uploadSessionId = null,
     } = req.body;
 
+    validateFolder(folder);
+    const fileHash = req.body.fileHash;
+    if (fileHash !== undefined && !/^[a-f0-9]{64}$/.test(fileHash)) return sendError(res, 400, 'Invalid SHA-256 file hash');
     const timestamp = Math.floor(Date.now() / 1000);
 
     const paramsToSign = {
       folder,
       timestamp,
+      allowed_formats: "jpg,jpeg,png,webp,gif,avif",
+      ...(fileHash ? { public_id: `${req.user.id}-${fileHash}`, overwrite: false } : {}),
     };
 
-    if (uploadSessionId) {
-      paramsToSign.uploadSessionId = uploadSessionId;
-    }
+
 
     const signature = cloudinary.utils.api_sign_request(
       paramsToSign,
@@ -66,6 +71,9 @@ export const generateUploadSignature = async (req, res) => {
         signature,
         folder,
         uploadSessionId,
+        allowedFormats: paramsToSign.allowed_formats,
+        publicId: paramsToSign.public_id,
+        overwrite: paramsToSign.overwrite,
       }
     );
 
@@ -85,10 +93,10 @@ export const generateUploadSignature = async (req, res) => {
 // CREATE MEDIA RECORD
 // ============================================================
 
-export const createMedia = async (req, res) => {
+export const createMedia = async (req, res, next) => {
   try {
     if (Array.isArray(req.body) || req.body?.items || req.body?.media) {
-      return createMediaBulk(req, res);
+      return createMediaBulk(req, res, next);
     }
 
     let {
@@ -119,6 +127,12 @@ export const createMedia = async (req, res) => {
     // DIRECT FILE UPLOAD HANDLER (IF req.file IS PRESENT)
     // ----------------------------------------------------------
     if (req.file) {
+      validateImageBytes(req.file);
+      fileHash = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
+      clientUploadId = `${req.user.id}-${fileHash}`;
+      const prior = await Media.findOne({ clientUploadId, isActive: true });
+      if (prior) return sendResponse(res, 200, 'Media already exists', prior);
+      validateFolder(folder || 'travel');
       originalName = req.file.originalname;
       name = name || originalName.split(".")[0];
       alt = alt || req.body.alt || name;
@@ -130,7 +144,9 @@ export const createMedia = async (req, res) => {
         const stream = cloudinary.uploader.upload_stream(
           {
             folder: folder || "travel",
-            resource_type: "auto",
+            resource_type: "image",
+            public_id: clientUploadId,
+            overwrite: false,
           },
           (error, result) => {
             if (error) return reject(error);
@@ -165,6 +181,10 @@ export const createMedia = async (req, res) => {
     // ----------------------------------------------------------
     // IDEMPOTENCY CHECK
     // ----------------------------------------------------------
+
+    validateMediaUrl(secureUrl);
+    const verified = await verifyAsset({ publicId, resourceType, secureUrl });
+    ({ url, secureUrl, format, width, height, size } = verified);
 
     if (clientUploadId) {
       const existingMedia = await Media.findOne({
@@ -274,6 +294,7 @@ export const createMedia = async (req, res) => {
 
   } catch (error) {
 
+    if (error.status) return sendError(res, error.status, error.message);
     console.error("Create Media Error:", error);
 
 
@@ -320,89 +341,44 @@ export const createMedia = async (req, res) => {
 // CREATE MEDIA RECORDS IN BULK (SHOPIFY-STYLE STAGED FLOW)
 // ============================================================
 
-export const createMediaBulk = async (req, res) => {
+async function verifyAsset(item) {
+  if (!['image', 'video', 'raw'].includes(item.resourceType || 'image') || typeof item.publicId !== 'string' || !item.publicId.startsWith('travel/')) throw Object.assign(new Error('Invalid Cloudinary asset identity'), { status: 400 });
+  validateMediaUrl(item.secureUrl);
+  const asset = await cloudinary.api.resource(item.publicId, { resource_type: item.resourceType || 'image' });
+  if (asset.secure_url !== item.secureUrl || asset.bytes > 10 * 1024 * 1024 || (asset.width || 0) * (asset.height || 0) > 40_000_000) throw Object.assign(new Error('Asset identity or size is invalid'), { status: 400 });
+  return { url: asset.secure_url, secureUrl: asset.secure_url, format: asset.format, width: asset.width, height: asset.height, size: asset.bytes };
+}
+export const createMediaBulk = async (req, res, next) => {
   try {
-    const rawItems = Array.isArray(req.body)
-      ? req.body
-      : req.body?.items || req.body?.media || [];
-
-    if (!rawItems.length) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "No media items provided for bulk creation"
-      );
+    const items = Array.isArray(req.body) ? req.body : req.body?.items || req.body?.media;
+    if (!Array.isArray(items) || !items.length || items.length > 20) return sendError(res, 400, 'Save between 1 and 20 assets per request');
+    const saved = [];
+    for (const item of items) {
+      const verified = await verifyAsset(item);
+      const doc = {
+        name: item.name || item.originalName || 'Untitled Media', originalName: item.originalName,
+        ...verified, publicId: item.publicId, resourceType: item.resourceType || 'image',
+        alt: item.alt || '', title: item.title, caption: item.caption, description: item.description,
+        folder: validateFolder(item.folder || 'travel'), fileHash: item.fileHash,
+        clientUploadId: item.clientUploadId, uploadSessionId: item.uploadSessionId,
+        uploadedBy: req.user.id, isActive: true, deletedAt: null,
+      };
+      const prior = await Media.findOne({ publicId: item.publicId });
+      if (prior) {
+        if (!prior.isActive) return sendError(res, 409, 'Asset is archived; restore it before reuse');
+        saved.push(prior); continue;
+      }
+      try { saved.push(await Media.create(doc)); }
+      catch (err) {
+        if (err.code !== 11000) throw err;
+        const replay = await Media.findOne({ publicId: item.publicId, isActive: true });
+        if (!replay) throw err;
+        saved.push(replay);
+      }
     }
-
-    const docsToInsert = rawItems
-      .filter((item) => item?.secureUrl && item?.publicId)
-      .map((item) => ({
-        name: item.name || item.originalName || "Untitled Media",
-        originalName: item.originalName || item.name || "media",
-        url: item.url || item.secureUrl,
-        secureUrl: item.secureUrl,
-        publicId: item.publicId,
-        resourceType: item.resourceType || "image",
-        format: item.format || "jpg",
-        mimeType: item.mimeType,
-        folder: item.folder || "travel",
-        size: item.size || item.bytes || 0,
-        width: item.width || 0,
-        height: item.height || 0,
-        duration: item.duration || 0,
-        alt: item.alt || item.name || "Media Asset",
-        title: item.title,
-        caption: item.caption,
-        description: item.description,
-        fileHash: item.fileHash,
-        tags: Array.isArray(item.tags) ? item.tags : [],
-        uploadedBy: req.admin?._id || req.user?.id || null,
-        clientUploadId: item.clientUploadId,
-        uploadSessionId: item.uploadSessionId,
-        isActive: true,
-        deletedAt: null,
-      }));
-
-    if (!docsToInsert.length) {
-      return sendError(
-        res,
-        HTTP_STATUS_CODES.BAD_REQUEST,
-        "Valid items with secureUrl and publicId are required"
-      );
-    }
-
-    const savedMedia = await Media.insertMany(docsToInsert, { ordered: false });
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.CREATED,
-      `${savedMedia.length} media items created successfully`,
-      savedMedia
-    );
-  } catch (error) {
-    console.error("Create Media Bulk Error:", error);
-
-    if (error.insertedDocs && error.insertedDocs.length > 0) {
-      return sendResponse(
-        res,
-        HTTP_STATUS_CODES.CREATED,
-        `${error.insertedDocs.length} media items created (some duplicates skipped)`,
-        error.insertedDocs
-      );
-    }
-
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      error.message || RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+    res.status(201).json({ message: 'Assets registered', data: saved });
+  } catch (err) { next(err); }
 };
-
-
-// ============================================================
-// GET MEDIA LIST
-// ============================================================
 
 export const getMedia = async (req, res) => {
   try {
@@ -421,9 +397,9 @@ export const getMedia = async (req, res) => {
     } = req.query;
 
 
-    const pageNumber = Math.max(Number(page), 1);
+    const pageNumber = Math.max(Number(page) || 1, 1);
     const limitNumber = Math.min(
-      Math.max(Number(limit), 1),
+      Math.max(Number(limit) || 30, 1),
       100
     );
 
@@ -487,7 +463,7 @@ export const getMedia = async (req, res) => {
     if (search?.trim()) {
 
       const searchRegex = new RegExp(
-        search.trim(),
+        escapeSearch(search),
         "i"
       );
 
@@ -507,7 +483,7 @@ export const getMedia = async (req, res) => {
 
 
     const sort = {
-      [sortBy]: sortOrder === "asc" ? 1 : -1,
+      [(["createdAt", "name", "size"].includes(sortBy) ? sortBy : "createdAt")]: sortOrder === "asc" ? 1 : -1,
     };
 
 
@@ -616,573 +592,31 @@ export const getSingleMedia = async (req, res) => {
 // SCAN MEDIA USAGE ACROSS ALL COLLECTIONS
 // ============================================================
 
+const mediaReferences = [
+  [Package, ['heroImage.mediaId', 'gallery.mediaId', 'seo.ogImage']],
+  [Hotel, ['heroImage.mediaId', 'gallery.mediaId', 'roomTypes.images.mediaId', 'seo.ogImage']],
+  [Vehicle, ['heroImage.mediaId', 'gallery.mediaId']],
+  [Activity, ['heroImage.mediaId', 'gallery.mediaId']],
+  [Attraction, ['heroImage.mediaId', 'gallery.mediaId']],
+  [Country, ['heroImage', 'gallery.mediaId']],
+  [State, ['heroImage.mediaId', 'gallery.mediaId']],
+  [City, ['heroImage.mediaId', 'gallery.mediaId']],
+  [Hero, ['slides.image.mediaId', 'slides.thumbnail.mediaId', 'showcase.image.mediaId', 'trustCard.avatars.mediaId']],
+  [Review, ['images.mediaId']],
+  [AboutUs, ['hero.image.mediaId', 'introduction.image.mediaId', 'introduction.sideImages.mediaId', 'story.mainImage.mediaId', 'story.sideImages.mediaId', 'offices.items.image.mediaId', 'cta.image.mediaId', 'hero.image.url', 'introduction.image.url', 'introduction.sideImages.url', 'story.mainImage.url', 'story.sideImages.url', 'offices.items.image.url', 'cta.image.url']],
+];
 export const findMediaUsages = async (mediaIds) => {
-  const objectIds = mediaIds
-    .filter((id) => mongoose.Types.ObjectId.isValid(id))
-    .map((id) => new mongoose.Types.ObjectId(id));
-
-  if (!objectIds.length) {
-    return { totalUsages: 0, usages: [] };
-  }
-
-  const idStrings = new Set(objectIds.map((id) => id.toString()));
+  const ids = mediaIds.filter(id => mongoose.isValidObjectId(id));
+  const assets = await Media.find({ _id: { $in: ids } }).select('secureUrl').lean();
+  const urls = assets.map(a => a.secureUrl).filter(Boolean);
   const usages = [];
-
-  const [
-    packages,
-    hotels,
-    vehicles,
-    activities,
-    attractions,
-    countries,
-    states,
-    cities,
-    heroes,
-    reviews,
-    aboutDoc,
-  ] = await Promise.all([
-    Package.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("title heroImage gallery").lean(),
-
-    Hotel.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-        { "roomTypes.images.mediaId": { $in: objectIds } },
-        { ogImage: { $in: objectIds } },
-      ],
-    }).select("name heroImage gallery roomTypes ogImage").lean(),
-
-    Vehicle.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("name heroImage gallery").lean(),
-
-    Activity.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("title name heroImage gallery").lean(),
-
-    Attraction.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("name heroImage gallery").lean(),
-
-    Country.find({
-      $or: [
-        { heroImage: { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("name heroImage gallery").lean(),
-
-    State.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("name heroImage gallery").lean(),
-
-    City.find({
-      $or: [
-        { "heroImage.mediaId": { $in: objectIds } },
-        { "gallery.mediaId": { $in: objectIds } },
-      ],
-    }).select("name heroImage gallery").lean(),
-
-    Hero.find({
-      $or: [
-        { "slides.image.mediaId": { $in: objectIds } },
-        { "slides.thumbnail.mediaId": { $in: objectIds } },
-        { "showcase.image.mediaId": { $in: objectIds } },
-        { "trustCard.avatars.mediaId": { $in: objectIds } },
-      ],
-    }).select("title slides showcase trustCard").lean(),
-
-    Review.find({
-      "images.mediaId": { $in: objectIds },
-    }).select("userName title images").lean(),
-
-    AboutUs.findOne().lean(),
-  ]);
-
-  // Packages
-  packages.forEach((p) => {
-    if (p.heroImage?.mediaId && idStrings.has(p.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "Package",
-        entityId: p._id,
-        entityTitle: p.title || "Untitled Package",
-        role: "Hero Image",
-        mediaId: p.heroImage.mediaId,
-      });
-    }
-    p.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "Package",
-          entityId: p._id,
-          entityTitle: p.title || "Untitled Package",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // Hotels
-  hotels.forEach((h) => {
-    if (h.heroImage?.mediaId && idStrings.has(h.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "Hotel",
-        entityId: h._id,
-        entityTitle: h.name || "Untitled Hotel",
-        role: "Hero Image",
-        mediaId: h.heroImage.mediaId,
-      });
-    }
-    h.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "Hotel",
-          entityId: h._id,
-          entityTitle: h.name || "Untitled Hotel",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-    h.roomTypes?.forEach((rt) => {
-      rt.images?.forEach((img) => {
-        if (img.mediaId && idStrings.has(img.mediaId.toString())) {
-          usages.push({
-            entityType: "Hotel",
-            entityId: h._id,
-            entityTitle: `${h.name || "Hotel"} (${rt.name || "Room"})`,
-            role: "Room Image",
-            mediaId: img.mediaId,
-          });
-        }
-      });
-    });
-    if (h.ogImage && idStrings.has(h.ogImage.toString())) {
-      usages.push({
-        entityType: "Hotel",
-        entityId: h._id,
-        entityTitle: h.name || "Untitled Hotel",
-        role: "SEO OG Image",
-        mediaId: h.ogImage,
-      });
-    }
-  });
-
-  // Vehicles
-  vehicles.forEach((v) => {
-    if (v.heroImage?.mediaId && idStrings.has(v.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "Vehicle",
-        entityId: v._id,
-        entityTitle: v.name || "Fleet Vehicle",
-        role: "Hero Image",
-        mediaId: v.heroImage.mediaId,
-      });
-    }
-    v.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "Vehicle",
-          entityId: v._id,
-          entityTitle: v.name || "Fleet Vehicle",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // Activities
-  activities.forEach((a) => {
-    if (a.heroImage?.mediaId && idStrings.has(a.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "Activity",
-        entityId: a._id,
-        entityTitle: a.name || a.title || "Activity",
-        role: "Hero Image",
-        mediaId: a.heroImage.mediaId,
-      });
-    }
-    a.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "Activity",
-          entityId: a._id,
-          entityTitle: a.name || a.title || "Activity",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // Attractions
-  attractions.forEach((a) => {
-    if (a.heroImage?.mediaId && idStrings.has(a.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "Attraction",
-        entityId: a._id,
-        entityTitle: a.name || "Attraction",
-        role: "Hero Image",
-        mediaId: a.heroImage.mediaId,
-      });
-    }
-    a.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "Attraction",
-          entityId: a._id,
-          entityTitle: a.name || "Attraction",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // Countries
-  countries.forEach((c) => {
-    if (c.heroImage && idStrings.has(c.heroImage.toString())) {
-      usages.push({
-        entityType: "Country",
-        entityId: c._id,
-        entityTitle: c.name || "Country",
-        role: "Hero Image",
-        mediaId: c.heroImage,
-      });
-    }
-    c.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "Country",
-          entityId: c._id,
-          entityTitle: c.name || "Country",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // States
-  states.forEach((s) => {
-    if (s.heroImage?.mediaId && idStrings.has(s.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "State",
-        entityId: s._id,
-        entityTitle: s.name || "State",
-        role: "Hero Image",
-        mediaId: s.heroImage.mediaId,
-      });
-    }
-    s.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "State",
-          entityId: s._id,
-          entityTitle: s.name || "State",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // Cities
-  cities.forEach((c) => {
-    if (c.heroImage?.mediaId && idStrings.has(c.heroImage.mediaId.toString())) {
-      usages.push({
-        entityType: "City",
-        entityId: c._id,
-        entityTitle: c.name || "City",
-        role: "Hero Image",
-        mediaId: c.heroImage.mediaId,
-      });
-    }
-    c.gallery?.forEach((g) => {
-      if (g.mediaId && idStrings.has(g.mediaId.toString())) {
-        usages.push({
-          entityType: "City",
-          entityId: c._id,
-          entityTitle: c.name || "City",
-          role: "Gallery Image",
-          mediaId: g.mediaId,
-        });
-      }
-    });
-  });
-
-  // Hero Slides & Showcase
-  heroes.forEach((h) => {
-    h.slides?.forEach((s, idx) => {
-      if (s.image?.mediaId && idStrings.has(s.image.mediaId.toString())) {
-        usages.push({
-          entityType: "Hero Slide",
-          entityId: h._id,
-          entityTitle: s.tagline || `Slide #${idx + 1}`,
-          role: "Main Slide Image",
-          mediaId: s.image.mediaId,
-        });
-      }
-      if (s.thumbnail?.mediaId && idStrings.has(s.thumbnail.mediaId.toString())) {
-        usages.push({
-          entityType: "Hero Slide",
-          entityId: h._id,
-          entityTitle: s.tagline || `Slide #${idx + 1}`,
-          role: "Slide Thumbnail",
-          mediaId: s.thumbnail.mediaId,
-        });
-      }
-    });
-    h.showcase?.forEach((sc) => {
-      if (sc.image?.mediaId && idStrings.has(sc.image.mediaId.toString())) {
-        usages.push({
-          entityType: "Hero Showcase",
-          entityId: h._id,
-          entityTitle: sc.label || "Showcase Item",
-          role: "Showcase Image",
-          mediaId: sc.image.mediaId,
-        });
-      }
-    });
-    h.trustCard?.avatars?.forEach((av, idx) => {
-      if (av.mediaId && idStrings.has(av.mediaId.toString())) {
-        usages.push({
-          entityType: "Hero Trust Card",
-          entityId: h._id,
-          entityTitle: `Trust Avatar #${idx + 1}`,
-          role: "Avatar",
-          mediaId: av.mediaId,
-        });
-      }
-    });
-  });
-
-  // Reviews
-  reviews.forEach((r) => {
-    r.images?.forEach((img) => {
-      if (img.mediaId && idStrings.has(img.mediaId.toString())) {
-        usages.push({
-          entityType: "Review",
-          entityId: r._id,
-          entityTitle: r.userName || r.title || "Review",
-          role: "Review Photo",
-          mediaId: img.mediaId,
-        });
-      }
-    });
-  });
-
-  // AboutUs
-  if (aboutDoc) {
-    const checkRef = (ref, role) => {
-      if (ref && ref.mediaId && idStrings.has(ref.mediaId.toString())) {
-        usages.push({
-          entityType: "About Us",
-          entityId: aboutDoc._id,
-          entityTitle: "About Us Page",
-          role,
-          mediaId: ref.mediaId,
-        });
-      }
-    };
-    checkRef(aboutDoc.whoWeAre?.image, "Who We Are Image");
-    checkRef(aboutDoc.ourMission?.image, "Mission Image");
-    checkRef(aboutDoc.ourVision?.image, "Vision Image");
-    checkRef(aboutDoc.ourFleet?.mainImage, "Fleet Main Image");
-    aboutDoc.whyChooseUs?.sideImages?.forEach((img, idx) => checkRef(img, `Why Choose Us #${idx + 1}`));
-    aboutDoc.ourFleet?.sideImages?.forEach((img, idx) => checkRef(img, `Fleet Side Image #${idx + 1}`));
-    aboutDoc.team?.forEach((t) => checkRef(t.image, `Team Member (${t.name || "Member"})`));
+  for (const [Model, paths] of mediaReferences) {
+    const query = { $or: paths.map(path => ({ [path]: { $in: path.endsWith('.url') || (Model === Package && path === 'seo.ogImage') ? urls : ids } })) };
+    const records = await Model.find(query).select('name title').lean();
+    usages.push(...records.map(r => ({ entityType: Model.modelName, entityId: r._id, entityTitle: r.title || r.name || Model.modelName })));
   }
-
-  return {
-    totalUsages: usages.length,
-    usages,
-  };
+  return { totalUsages: usages.length, usages };
 };
-
-// ============================================================
-// CASCADE CLEANUP MEDIA REFERENCES FROM ALL ENTITIES
-// ============================================================
-
-export const cleanupMediaReferences = async (mediaIds) => {
-  const objectIds = mediaIds
-    .filter((id) => mongoose.Types.ObjectId.isValid(id))
-    .map((id) => new mongoose.Types.ObjectId(id));
-
-  if (!objectIds.length) return 0;
-
-  const results = await Promise.allSettled([
-    // Package
-    Package.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    Package.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // Hotel
-    Hotel.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    Hotel.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-    Hotel.updateMany(
-      { "roomTypes.images.mediaId": { $in: objectIds } },
-      { $pull: { "roomTypes.$[].images": { mediaId: { $in: objectIds } } } }
-    ),
-    Hotel.updateMany(
-      { ogImage: { $in: objectIds } },
-      { $set: { ogImage: null } }
-    ),
-
-    // Vehicle
-    Vehicle.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    Vehicle.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // Activity
-    Activity.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    Activity.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // Attraction
-    Attraction.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    Attraction.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // Country
-    Country.updateMany(
-      { heroImage: { $in: objectIds } },
-      { $set: { heroImage: null } }
-    ),
-    Country.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // State
-    State.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    State.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // City
-    City.updateMany(
-      { "heroImage.mediaId": { $in: objectIds } },
-      { $unset: { heroImage: 1 } }
-    ),
-    City.updateMany(
-      { "gallery.mediaId": { $in: objectIds } },
-      { $pull: { gallery: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // Hero
-    Hero.updateMany(
-      { "slides.image.mediaId": { $in: objectIds } },
-      { $pull: { slides: { "image.mediaId": { $in: objectIds } } } }
-    ),
-    Hero.updateMany(
-      { "slides.thumbnail.mediaId": { $in: objectIds } },
-      { $set: { "slides.$[elem].thumbnail": null } },
-      { arrayFilters: [{ "elem.thumbnail.mediaId": { $in: objectIds } }] }
-    ),
-    Hero.updateMany(
-      { "showcase.image.mediaId": { $in: objectIds } },
-      { $pull: { showcase: { "image.mediaId": { $in: objectIds } } } }
-    ),
-    Hero.updateMany(
-      { "trustCard.avatars.mediaId": { $in: objectIds } },
-      { $pull: { "trustCard.avatars": { mediaId: { $in: objectIds } } } }
-    ),
-
-    // Reviews
-    Review.updateMany(
-      { "images.mediaId": { $in: objectIds } },
-      { $pull: { images: { mediaId: { $in: objectIds } } } }
-    ),
-
-    // About Us
-    AboutUs.updateMany(
-      { "whoWeAre.image.mediaId": { $in: objectIds } },
-      { $set: { "whoWeAre.image": null } }
-    ),
-    AboutUs.updateMany(
-      { "ourMission.image.mediaId": { $in: objectIds } },
-      { $set: { "ourMission.image": null } }
-    ),
-    AboutUs.updateMany(
-      { "ourVision.image.mediaId": { $in: objectIds } },
-      { $set: { "ourVision.image": null } }
-    ),
-    AboutUs.updateMany(
-      { "ourFleet.mainImage.mediaId": { $in: objectIds } },
-      { $set: { "ourFleet.mainImage": null } }
-    ),
-    AboutUs.updateMany(
-      { "whyChooseUs.sideImages.mediaId": { $in: objectIds } },
-      { $pull: { "whyChooseUs.sideImages": { mediaId: { $in: objectIds } } } }
-    ),
-    AboutUs.updateMany(
-      { "ourFleet.sideImages.mediaId": { $in: objectIds } },
-      { $pull: { "ourFleet.sideImages": { mediaId: { $in: objectIds } } } }
-    ),
-  ]);
-
-  let totalModified = 0;
-  for (const r of results) {
-    if (r.status === "fulfilled" && r.value?.modifiedCount) {
-      totalModified += r.value.modifiedCount;
-    }
-  }
-
-  return totalModified;
-};
-
-// ============================================================
-// CHECK MEDIA USAGES (Pre-delete confirmation info)
-// ============================================================
 
 export const checkMediaUsage = async (req, res) => {
   try {
@@ -1213,114 +647,20 @@ export const checkMediaUsage = async (req, res) => {
 // DELETE SINGLE MEDIA (With Cascade Cleanup & Cloudinary Deletion)
 // ============================================================
 
-export const deleteMedia = async (req, res) => {
-  try {
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "Invalid media ID");
-    }
-
-    const media = await Media.findOne({ _id: id });
-    if (!media) {
-      return sendError(res, HTTP_STATUS_CODES.NOT_FOUND, "Media not found");
-    }
-
-    // 1. Cascade cleanup references from all entities where this media is used
-    const cleanedReferences = await cleanupMediaReferences([id]);
-
-    // 2. Delete from Cloudinary CDN
-    if (media.publicId) {
-      try {
-        await deleteFromCloudinary(media.publicId, media.resourceType);
-      } catch (cErr) {
-        console.warn("Could not delete from Cloudinary:", cErr.message);
-      }
-    }
-
-    // 3. Mark media inactive in database
-    media.isActive = false;
-    media.deletedAt = new Date();
-    await media.save();
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      "Media deleted and unlinked successfully",
-      {
-        id: media._id,
-        cleanedReferences,
-      }
-    );
-  } catch (error) {
-    console.error("Delete Media Error:", error);
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+async function archiveMedia(ids, res) {
+  if (!ids.length || ids.length > 100 || ids.some(id => !mongoose.isValidObjectId(id))) return sendError(res, 400, 'Supply 1–100 valid media IDs');
+  const usage = await findMediaUsages(ids);
+  if (usage.totalUsages) return res.status(409).json({ message: 'Media is still referenced. Remove its uses before archiving.', data: usage });
+  // Keep provider assets and links intact. No remote purge is exposed through this API.
+  const result = await Media.updateMany({ _id: { $in: ids }, isActive: true }, { $set: { isActive: false, deletedAt: new Date() } });
+  return res.json({ message: 'Media archived; assets remain recoverable', data: { deletedCount: result.modifiedCount } });
+}
+export const deleteMedia = async (req, res, next) => {
+  try { return await archiveMedia([req.params.id], res); } catch (err) { next(err); }
 };
-
-// ============================================================
-// BULK DELETE MEDIA (Multiple select)
-// ============================================================
-
-export const bulkDeleteMedia = async (req, res) => {
-  try {
-    const ids = req.body?.ids || req.body?.mediaIds || [];
-    if (!Array.isArray(ids) || !ids.length) {
-      return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "No media IDs provided for bulk delete");
-    }
-
-    const validIds = ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
-    if (!validIds.length) {
-      return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "No valid media IDs provided");
-    }
-
-    const mediaList = await Media.find({ _id: { $in: validIds } });
-    if (!mediaList.length) {
-      return sendError(res, HTTP_STATUS_CODES.NOT_FOUND, "No matching media items found to delete");
-    }
-
-    // 1. Cascade cleanup from all entities
-    const cleanedReferences = await cleanupMediaReferences(validIds);
-
-    // 2. Delete from Cloudinary in parallel
-    await Promise.allSettled(
-      mediaList.map((m) =>
-        m.publicId ? deleteFromCloudinary(m.publicId, m.resourceType).catch(() => null) : Promise.resolve()
-      )
-    );
-
-    // 3. Mark all as deleted
-    await Media.updateMany(
-      { _id: { $in: validIds } },
-      { $set: { isActive: false, deletedAt: new Date() } }
-    );
-
-    return sendResponse(
-      res,
-      HTTP_STATUS_CODES.OK,
-      `${mediaList.length} media items deleted and unlinked successfully`,
-      {
-        deletedCount: mediaList.length,
-        cleanedReferences,
-      }
-    );
-  } catch (error) {
-    console.error("Bulk Delete Media Error:", error);
-    return sendError(
-      res,
-      HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR,
-      RESPONSE_MESSAGES.COMMON.INTERNAL_SERVER_ERROR
-    );
-  }
+export const bulkDeleteMedia = async (req, res, next) => {
+  try { const ids = req.body?.ids || req.body?.mediaIds || []; if (!Array.isArray(ids)) return sendError(res, 400, 'ids must be an array'); return await archiveMedia(ids, res); } catch (err) { next(err); }
 };
-
-// ============================================================
-// DOWNLOAD MEDIA AS ZIP (Selected assets or Full media library)
-// ============================================================
 
 export const downloadMediaZip = async (req, res) => {
   try {
@@ -1329,7 +669,7 @@ export const downloadMediaZip = async (req, res) => {
 
     let mediaItems = [];
     if (isAll) {
-      mediaItems = await Media.find({ isActive: true }).sort({ createdAt: -1 }).lean();
+      mediaItems = await Media.find({ isActive: true }).sort({ createdAt: -1 }).limit(101).lean();
     } else {
       const validIds = (Array.isArray(rawIds) ? rawIds : [rawIds]).filter((id) =>
         mongoose.Types.ObjectId.isValid(id)
@@ -1345,6 +685,7 @@ export const downloadMediaZip = async (req, res) => {
     }
 
     // Download media buffers
+    if (mediaItems.length > 100) return sendError(res, 400, "Export at most 100 assets per archive");
     const files = await fetchMediaBuffers(mediaItems);
     if (!files.length) {
       return sendError(res, HTTP_STATUS_CODES.INTERNAL_SERVER_ERROR, "Could not retrieve media assets for download");
@@ -1406,6 +747,7 @@ export const restoreMedia = async (req, res) => {
     }
 
 
+    await verifyAsset(media);
     media.isActive = true;
     media.deletedAt = null;
 

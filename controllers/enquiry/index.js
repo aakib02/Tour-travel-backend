@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Enquiry from "../../models/enquiry/index.js";
@@ -249,7 +250,7 @@ export const getEnquiries = async (
 
       sortBy = "createdAt",
       sortOrder = "desc",
-    } = req.query;
+    } = { ...req.query, id: req.params.id || req.query.id };
 
 
     // ============================================================
@@ -418,7 +419,7 @@ export const getEnquiries = async (
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -774,7 +775,7 @@ export const updateEnquiry = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       );
@@ -904,7 +905,7 @@ export const updateEnquiryStatus = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       );
@@ -992,7 +993,7 @@ export const deleteEnquiry = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

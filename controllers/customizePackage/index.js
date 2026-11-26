@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import CustomizePackage from "../../models/customizePackage/index.js";
@@ -41,6 +42,7 @@ export const createCustomizePackage = async (req, res) => {
 
       addons,
       specialNotes,
+      requestedItinerary,
 
       customer,
 
@@ -666,6 +668,7 @@ export const createCustomizePackage = async (req, res) => {
         addons:
           addons || [],
 
+        requestedItinerary: requestedItinerary || "",
         specialNotes:
           specialNotes || "",
 
@@ -792,7 +795,7 @@ export const getCustomizePackages = async (
       sortBy = "createdAt",
 
       sortOrder = "desc",
-    } = req.query;
+    } = { ...req.query, id: req.params.id || req.query.id };
 
 
     // ============================================================
@@ -1184,7 +1187,7 @@ export const getCustomizePackages = async (
 
       const regex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -1474,7 +1477,7 @@ export const updateCustomizePackage = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       );
@@ -1608,7 +1611,7 @@ export const updateCustomizePackageStatus = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       );
@@ -1689,7 +1692,7 @@ export const deleteCustomizePackage = async (
           },
         },
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

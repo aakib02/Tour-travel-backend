@@ -1,3 +1,4 @@
+import { importRowKey, validateSpreadsheetBuffer } from "../../utils/importValidation.js";
 import * as XLSX from "xlsx";
 import Attraction from "../../models/attraction/index.js";
 import State from "../../models/state/index.js";
@@ -50,7 +51,7 @@ export const downloadAttractionTemplate = async (req, res) => {
         "history": "Commissioned in 1631, the Taj Mahal took over 20,000 artisans and more than 15 years to complete, representing the jewel of Muslim art in India.",
         "highlights": "UNESCO World Heritage Site | Symmetrical Mughal architectural perfection | Spectacular reflection in Yamuna river | Intricate marble inlay floral pietre dure",
         "bestTimeToVisit": "October to March (Closed on Fridays)",
-        "status": "published", // published, draft
+        "status": "draft", // published, draft
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -64,7 +65,7 @@ export const downloadAttractionTemplate = async (req, res) => {
         "history": "Built by Raja Man Singh in 1592 and later expanded by Sawai Jai Singh, Amer served as the seat of the Kachwaha Rajputs before Jaipur was founded.",
         "highlights": "Sheesh Mahal (Hall of Mirrors) | Elephant and jeep ride to the palace courtyard | Panoramic views over Maota Lake | Sound and Light show in evening",
         "bestTimeToVisit": "September to March",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -78,7 +79,7 @@ export const downloadAttractionTemplate = async (req, res) => {
         "history": "Designed by Lal Chand Ustad in the form of the crown of Lord Krishna for Maharaja Sawai Pratap Singh.",
         "highlights": "953 small casements (jharokhas) | Honeycomb pink sandstone façade | Rooftop vista of the Pink City | Beautiful city museum collection",
         "bestTimeToVisit": "October to March",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "false",
         "isPopular": "true",
       },
@@ -144,7 +145,8 @@ export const bulkUploadAttractionsFromExcel = async (req, res) => {
 
     let workbook;
     try {
-      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true });
+      validateSpreadsheetBuffer(req.file);
+      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true, sheetRows: 252 });
     } catch (parseErr) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, `Invalid spreadsheet: ${parseErr.message}`);
     }
@@ -155,6 +157,7 @@ export const bulkUploadAttractionsFromExcel = async (req, res) => {
 
     const worksheet = workbook.Sheets[targetSheetName];
     const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+    if (rawRows.length > 250) return sendError(res, 400, "Import at most 250 rows per file");
 
     if (!rawRows || !rawRows.length) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "Spreadsheet is empty or has no data rows.");
@@ -183,14 +186,24 @@ export const bulkUploadAttractionsFromExcel = async (req, res) => {
 
     const results = {
       totalRows: rawRows.length,
+      dryRun: req.query.dryRun === "true",
+      skippedCount: 0,
       createdCount: 0,
       failedCount: 0,
       createdItems: [],
       errors: [],
     };
 
+    const importDeadline = Date.now() + 120_000;
     for (let i = 0; i < rawRows.length; i++) {
+      if (Date.now() > importDeadline) { results.failedCount += rawRows.length - i; results.errors.push({ row: i + 2, message: 'Import time limit reached. Retry the same file to resume safely.' }); break; }
       const row = rawRows[i];
+      const rowKey = importRowKey('attraction', row);
+      const previous = await Attraction.findOne({ importKey: rowKey }).lean();
+      if (previous) {
+        results.skippedCount = (results.skippedCount || 0) + 1;
+        continue;
+      }
       const rowNum = i + 2;
 
       const name = (row["name*"] || row["name"] || row["Name"] || "").toString().trim();
@@ -256,6 +269,7 @@ export const bulkUploadAttractionsFromExcel = async (req, res) => {
       };
 
       const attractionDoc = {
+        importKey: rowKey,
         name,
         slug: finalSlug,
         stateId: resolvedState._id,
@@ -266,7 +280,7 @@ export const bulkUploadAttractionsFromExcel = async (req, res) => {
         history: (row["history"] || "").toString().trim().slice(0, 10000),
         highlights: parseList(row["highlights"] || row["Highlights"]),
         bestTimeToVisit: (row["bestTimeToVisit"] || "").toString().trim(),
-        status: (row["status"] || "published").toString().toLowerCase().trim() === "draft" ? "draft" : "published",
+        status: "draft",
         isFeatured: toBool(row["isFeatured"], false),
         isPopular: toBool(row["isPopular"], false),
         isActive: true,
@@ -274,7 +288,9 @@ export const bulkUploadAttractionsFromExcel = async (req, res) => {
       };
 
       try {
-        const created = await Attraction.create(attractionDoc);
+        const draft = new Attraction(attractionDoc);
+        await draft.validate();
+        const created = req.query.dryRun === 'true' ? draft : await draft.save();
         results.createdCount++;
         results.createdItems.push({
           id: created._id,

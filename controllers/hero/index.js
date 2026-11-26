@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Hero from "../../models/hero/index.js";
@@ -459,7 +460,7 @@ export const getHero = async (req, res) => {
 
     if (search?.trim()) {
       query.name = {
-        $regex: search.trim(),
+        $regex: escapeSearch(search),
         $options: "i",
       };
     }
@@ -697,7 +698,7 @@ export const updateHero = async (req, res) => {
           $set: updateData,
         },
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       );
@@ -781,7 +782,7 @@ export const deleteHero = async (req, res) => {
     // HARD DELETE
     // --------------------------------------------------------
 
-    const hero = await Hero.findByIdAndDelete(id);
+    const hero = await Hero.findOneAndUpdate({ _id: id, isActive: true }, { $set: { isActive: false, deletedAt: new Date(), updatedBy: getUserId(req) } }, { returnDocument: 'after' });
 
     // --------------------------------------------------------
     // Hero not found
@@ -861,7 +862,7 @@ export const restoreHero = async (req, res) => {
           },
         },
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

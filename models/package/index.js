@@ -1,3 +1,4 @@
+import { publicReadPlugin } from "../../utils/requestContext.js";
 import mongoose from "mongoose";
 
 const { Schema } = mongoose;
@@ -13,6 +14,17 @@ const packageSchema = new Schema(
     // BASIC IDENTITY
     // ============================================================
 
+    externalSourceId: { type: String, trim: true, maxlength: 200, unique: true, sparse: true },
+    importKey: { type: String, unique: true, sparse: true, select: false },
+    requestHash: { type: String, select: false },
+    provenance: { sourceUrl: String, reviewedBy: String, notes: String },
+    pricing: {
+      currency: { type: String, default: 'INR', uppercase: true, match: /^[A-Z]{3}$/ },
+      standard: { startingPrice: { type: Number, min: 0 } },
+      deluxe: { startingPrice: { type: Number, min: 0 } },
+      luxury: { startingPrice: { type: Number, min: 0 } },
+    },
+    auditHistory: [{ action: String, actor: { type: Schema.Types.ObjectId, ref: 'User' }, at: Date, revision: Number, fields: [String] }],
     title: {
       type: String,
       required: [true, "Package title is required"],
@@ -917,7 +929,9 @@ const packageSchema = new Schema(
 
   {
     timestamps: true,
-    versionKey: false,
+    versionKey: "revision",
+    optimisticConcurrency: true,
+    strict: "throw",
   }
 );
 
@@ -1011,6 +1025,8 @@ packageSchema.index({
 // ================================================================
 // MODEL
 // ================================================================
+
+packageSchema.plugin(publicReadPlugin);
 
 const Package = mongoose.model(
   "Package",

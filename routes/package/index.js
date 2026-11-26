@@ -1,3 +1,5 @@
+import trackImport from "../../middleware/importJob.js";
+import catalogAccess from "../../middleware/catalogAccess.js";
 import express from "express";
 
 import authMiddleware from "../../middleware/authMiddleware.js";
@@ -20,6 +22,8 @@ import {
 
 
 const router = express.Router();
+router.use(catalogAccess);
+router.get("/slug/:slug", getPackages);
 
 
 // ================================================================
@@ -41,6 +45,7 @@ router.post(
   authMiddleware,
   adminMiddleware,
   upload.single("file"),
+  trackImport,
   bulkUploadPackagesFromExcel
 );
 
@@ -68,19 +73,11 @@ router.get(
 
 router.get(
   "/get/:id",
-  (req, res, next) => {
-    req.query.id = req.params.id;
-    next();
-  },
   getPackages
 );
 
 router.get(
   "/:id",
-  (req, res, next) => {
-    req.query.id = req.params.id;
-    next();
-  },
   getPackages
 );
 

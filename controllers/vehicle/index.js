@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Vehicle from "../../models/vehicle/index.js";
@@ -352,7 +353,7 @@ export const getVehicles = async (req, res) => {
 
       sortBy = "sortOrder",
       sortOrder = "asc",
-    } = req.query;
+    } = { ...req.query, id: req.params.id || req.query.id };
 
 
     // ============================================================
@@ -798,7 +799,7 @@ export const getVehicles = async (req, res) => {
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -1212,7 +1213,7 @@ export const updateVehicle = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       );
@@ -1335,7 +1336,7 @@ export const deleteVehicle = async (
         },
 
         {
-          new: true,
+          returnDocument: 'after',
         }
       );
 

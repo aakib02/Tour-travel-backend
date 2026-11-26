@@ -8,6 +8,9 @@ const userSchema = new Schema(
     // BASIC INFORMATION
     // ============================================================
 
+    tokenVersion: { type: Number, default: 0, min: 0 },
+    serviceScopes: [{ type: String, enum: ["catalog:read", "catalog:create", "package:write", "package:publish", "media:write"] }],
+
     name: {
       type: String,
       required: [true, "Name is required"],
@@ -59,6 +62,7 @@ const userSchema = new Schema(
           "customer",
           "admin",
           "staff",
+          "service",
         ],
         message: "{VALUE} is not a valid user role",
       },

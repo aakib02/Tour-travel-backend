@@ -1,3 +1,4 @@
+import { validateMediaUrl, readBoundedBody } from "./mediaSafety.js";
 // ============================================================
 // ZERO-DEPENDENCY ZIP GENERATOR FOR NODE.JS
 // Compliant with PKWARE ZIP Specification 2.0 (UTF-8)
@@ -115,6 +116,8 @@ export function buildZipBuffer(files) {
 export async function fetchMediaBuffers(mediaItems) {
   const nameCount = new Map();
   const results = [];
+  let totalBytes = 0;
+  if (mediaItems.length > 100) throw new Error("Too many archive entries");
 
   // Concurrency limit to avoid overwhelming memory/network
   const BATCH_SIZE = 8;
@@ -125,17 +128,17 @@ export async function fetchMediaBuffers(mediaItems) {
         const fileUrl = item.secureUrl || item.url;
         if (!fileUrl) return null;
 
-        const res = await fetch(fileUrl);
+        const res = await fetch(validateMediaUrl(fileUrl), { redirect: "error", signal: AbortSignal.timeout(10_000) });
         if (!res.ok) {
-          console.warn(`Failed to fetch media file for zip from ${fileUrl}: ${res.statusText}`);
-          return null;
+          throw new Error(`Asset download failed with status ${res.status}`);
         }
 
-        const arrayBuf = await res.arrayBuffer();
-        const buf = Buffer.from(arrayBuf);
+        const buf = await readBoundedBody(res);
+        totalBytes += buf.length;
+        if (totalBytes > 50 * 1024 * 1024) throw new Error('Archive exceeds 50 MB');
 
         // Sanitize filename
-        const ext = item.format || (fileUrl.split(".").pop().split(/[?#]/)[0] || "jpg");
+        const ext = String(item.format || "bin").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) || "bin";
         let baseName = (item.name || item.originalName || "image")
           .replace(/[\\/:*?"<>|]/g, "_")
           .trim();
@@ -160,7 +163,7 @@ export async function fetchMediaBuffers(mediaItems) {
         };
       } catch (err) {
         console.error(`Error downloading media item ${item._id}:`, err);
-        return null;
+        throw err;
       }
     });
 

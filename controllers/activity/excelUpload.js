@@ -1,3 +1,4 @@
+import { importRowKey, validateSpreadsheetBuffer } from "../../utils/importValidation.js";
 import * as XLSX from "xlsx";
 import Activity from "../../models/activity/index.js";
 import State from "../../models/state/index.js";
@@ -54,7 +55,7 @@ export const downloadActivityTemplate = async (req, res) => {
         "inclusions": "Camel ride with handler | Mineral water bottle | Evening tea and snacks",
         "exclusions": "Transportation to desert camp | Alcoholic drinks | Personal tipping",
         "bestTimeToVisit": "October to March",
-        "status": "published", // published, draft
+        "status": "draft", // published, draft
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -72,7 +73,7 @@ export const downloadActivityTemplate = async (req, res) => {
         "inclusions": "National park entry pass | Professional forest guide | Anti-leech footwear",
         "exclusions": "Camera fees | Food & beverages | Hotel pick-up and drop",
         "bestTimeToVisit": "September to April",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "true",
         "isPopular": "true",
       },
@@ -90,7 +91,7 @@ export const downloadActivityTemplate = async (req, res) => {
         "inclusions": "Private cycle rickshaw ride | Guided culinary tastings | Bottled water",
         "exclusions": "Personal souvenir shopping | Excess dining outside tasting plan",
         "bestTimeToVisit": "October to March",
-        "status": "published",
+        "status": "draft",
         "isFeatured": "false",
         "isPopular": "true",
       },
@@ -160,7 +161,8 @@ export const bulkUploadActivitiesFromExcel = async (req, res) => {
 
     let workbook;
     try {
-      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true });
+      validateSpreadsheetBuffer(req.file);
+      workbook = XLSX.read(req.file.buffer, { type: "buffer", cellDates: true, sheetRows: 252 });
     } catch (parseErr) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, `Invalid spreadsheet: ${parseErr.message}`);
     }
@@ -171,6 +173,7 @@ export const bulkUploadActivitiesFromExcel = async (req, res) => {
 
     const worksheet = workbook.Sheets[targetSheetName];
     const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+    if (rawRows.length > 250) return sendError(res, 400, "Import at most 250 rows per file");
 
     if (!rawRows || !rawRows.length) {
       return sendError(res, HTTP_STATUS_CODES.BAD_REQUEST, "Spreadsheet is empty or has no data rows.");
@@ -199,14 +202,24 @@ export const bulkUploadActivitiesFromExcel = async (req, res) => {
 
     const results = {
       totalRows: rawRows.length,
+      dryRun: req.query.dryRun === "true",
+      skippedCount: 0,
       createdCount: 0,
       failedCount: 0,
       createdItems: [],
       errors: [],
     };
 
+    const importDeadline = Date.now() + 120_000;
     for (let i = 0; i < rawRows.length; i++) {
+      if (Date.now() > importDeadline) { results.failedCount += rawRows.length - i; results.errors.push({ row: i + 2, message: 'Import time limit reached. Retry the same file to resume safely.' }); break; }
       const row = rawRows[i];
+      const rowKey = importRowKey('activity', row);
+      const previous = await Activity.findOne({ importKey: rowKey }).lean();
+      if (previous) {
+        results.skippedCount = (results.skippedCount || 0) + 1;
+        continue;
+      }
       const rowNum = i + 2;
 
       const name = (row["name*"] || row["name"] || row["Name"] || "").toString().trim();
@@ -284,6 +297,7 @@ export const bulkUploadActivitiesFromExcel = async (req, res) => {
       };
 
       const activityDoc = {
+        importKey: rowKey,
         name,
         slug: finalSlug,
         stateId: resolvedState._id,
@@ -300,7 +314,7 @@ export const bulkUploadActivitiesFromExcel = async (req, res) => {
         inclusions: parseList(row["inclusions"] || row["Inclusions"]),
         exclusions: parseList(row["exclusions"] || row["Exclusions"]),
         bestTimeToVisit: (row["bestTimeToVisit"] || "").toString().trim(),
-        status: (row["status"] || "published").toString().toLowerCase().trim() === "draft" ? "draft" : "published",
+        status: "draft",
         isFeatured: toBool(row["isFeatured"], false),
         isPopular: toBool(row["isPopular"], false),
         isActive: true,
@@ -308,7 +322,9 @@ export const bulkUploadActivitiesFromExcel = async (req, res) => {
       };
 
       try {
-        const created = await Activity.create(activityDoc);
+        const draft = new Activity(activityDoc);
+        await draft.validate();
+        const created = req.query.dryRun === 'true' ? draft : await draft.save();
         results.createdCount++;
         results.createdItems.push({
           id: created._id,

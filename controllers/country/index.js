@@ -1,3 +1,4 @@
+import { escapeSearch } from "../../utils/search.js";
 import mongoose from "mongoose";
 
 import Country from "../../models/country/index.js";
@@ -265,7 +266,7 @@ export const getCountries = async (req, res) => {
 
       const searchRegex =
         new RegExp(
-          search.trim(),
+          escapeSearch(search),
           "i"
         );
 
@@ -573,7 +574,7 @@ export const updateCountry = async (req, res) => {
           $set: updateData,
         },
         {
-          new: true,
+          returnDocument: 'after',
           runValidators: true,
         }
       )
@@ -665,7 +666,7 @@ export const deleteCountry = async (req, res) => {
           },
         },
         {
-          new: true,
+          returnDocument: 'after',
         }
       ).lean();
 
