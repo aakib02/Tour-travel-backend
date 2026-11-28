@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import User from '../../models/user/index.js';
-const cookieOptions = () => ({ httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', path: '/api', maxAge: 60 * 60 * 1000 });
+const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+const cookieOptions = () => ({ httpOnly: true, secure: isProd, sameSite: isProd ? 'none' : 'lax', path: '/api', maxAge: 60 * 60 * 1000 });
 const publicUser = (user) => ({ id: user._id, name: user.name, email: user.email, role: user.role });
 export const adminLogin = async (req, res, next) => {
   try {
@@ -21,7 +22,7 @@ export const adminLogin = async (req, res, next) => {
     const token = jwt.sign({ id: String(user._id), role: user.role, tokenVersion: user.tokenVersion || 0 }, process.env.JWT_SECRET, { expiresIn: '1h', algorithm: 'HS256' });
     if (user.role === 'service') return res.json({ data: { admin: publicUser(user), token }, message: 'Authenticated' });
     res.cookie('token', token, cookieOptions());
-    res.json({ data: { admin: publicUser(user) }, message: 'Authenticated' });
+    res.json({ data: { admin: publicUser(user), token }, message: 'Authenticated' });
   } catch (err) { next(err); }
 };
 export const currentSession = (req, res) => res.json({ data: { admin: publicUser(req.admin) } });
