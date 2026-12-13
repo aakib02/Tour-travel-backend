@@ -222,6 +222,16 @@ const heroSchema = new Schema(
         type: Boolean,
         default: true,
       },
+
+      showShowcase: {
+        type: Boolean,
+        default: true,
+      },
+
+      showTrustCard: {
+        type: Boolean,
+        default: true,
+      },
     },
 
     // ============================================================
